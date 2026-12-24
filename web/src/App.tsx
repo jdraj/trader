@@ -23,7 +23,7 @@ export default function App() {
     attempt(async () => { await Promise.all([s.loadAccounts(), s.loadStrategies(), s.loadAi(), s.loadMoomoo(), api("indicators").then((catalog) => s.set({ catalog }))]); });
     const timer = setInterval(() => !document.hidden && useApp.getState().loadAccounts().catch(() => {}), 15000);
     const broker = setInterval(() => !document.hidden && useApp.getState().moomoo?.on && useApp.getState().loadMoomoo().catch(() => {}), 20000);
-    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); useApp.getState().set({ searchOpen: true }); } };
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); useApp.getState().set({ searchOpen: "open" }); } };
     addEventListener("keydown", key);
     return () => { clearInterval(timer); clearInterval(broker); removeEventListener("keydown", key); };
   }, []);

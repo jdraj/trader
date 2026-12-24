@@ -67,7 +67,7 @@ export default function ChartView() {
     <div className={`chart-view ${s.watchOpen ? "" : "no-watch"} ${s.sideOpen ? "" : "no-side"}`}>
       <header className="toolbar">
         <Button kind="ghost" small icon="fold" aria-label={s.watchOpen ? "Hide watchlist" : "Show watchlist"} aria-pressed={s.watchOpen} onClick={() => s.set({ watchOpen: !s.watchOpen })} />
-        <button type="button" className="symbol-button" onClick={() => s.set({ searchOpen: true })} title="Find a symbol (Ctrl or Cmd + K)"><Icon name="search" size={16} /><b>{s.symbol}</b><span>{shown?.instrument.name}</span></button>
+        <button type="button" className="symbol-button" onClick={() => s.set({ searchOpen: "open" })} title="Find a symbol (Ctrl or Cmd + K)"><Icon name="search" size={16} /><b>{s.symbol}</b><span>{shown?.instrument.name}</span></button>
         {lastPrice !== undefined && <div className="last"><b>{price(lastPrice)}</b><small>{shown!.instrument.currency}</small><span className={tone(change)}>{signedPercent(change)}</span><Info about="this price">{shown!.instrument.source}. {shown!.instrument.delay_note} The change is against the previous bar.</Info></div>}
         {shown?.instrument.source === "Demo" && <span className="chip warn">Made-up prices</span>}
         <span className="grow" />
