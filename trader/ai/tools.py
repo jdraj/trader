@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import automation, backtest, broker, filings, ideas, indicators, market, news, notes, odds, paper, strategies
+from .. import automation, backtest, brain, broker, filings, ideas, indicators, market, news, notes, odds, paper, strategies
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -215,6 +215,22 @@ class ListIdeas(Strict):
     """List saved ideas with how each has done and the overall record."""
 
 
+class GetMarketBrief(Strict):
+    """Get a one-page summary of the markets as of the last close: indices, sectors, strongest and weakest shares, unusual moves, currencies, commodities, crypto, rates,
+    the Malaysian and US economy, and crowded futures bets. Start here for any broad question about the market, then look closer with ask_brain."""
+
+
+class ListBrainTables(Strict):
+    """List the Brain's tables and columns. Call it once before the first ask_brain in a conversation."""
+
+
+class AskBrain(Strict):
+    """Search about 1,700 US, Bursa Malaysia, Hong Kong and Singapore shares, funds, currencies, coins and commodities at once: screening, ranking, company accounts, ten years of daily prices,
+    the economy, futures positions and published strategy signals. Much cheaper than get_prices for comparing many symbols. The data is from the last nightly refresh, so use get_prices for today's price."""
+    sql: str = Field(max_length=4000, description="One DuckDB SELECT. Name only the columns you need, and let SQL do the averaging and ranking instead of fetching rows")
+    limit: int = Field(30, ge=1, le=100)
+
+
 UpdateChart.model_rebuild()
 
 
@@ -336,12 +352,19 @@ TOOLS = {
     "get_moomoo_accounts": (GetMoomoo, lambda a, e: [broker.account(x["id"]) for x in broker.status()["accounts"]] or _no_moomoo()),
     "propose_moomoo_order": (ProposeOrder, propose_order),
     "list_ideas": (ListIdeas, lambda a, e: ideas.listing()),
+    "get_market_brief": (GetMarketBrief, lambda a, e: brain.brief()),
+    "list_brain_tables": (ListBrainTables, lambda a, e: brain.tables()),
+    "ask_brain": (AskBrain, lambda a, e: brain.ask(a.sql, a.limit)),
     "stop_automation": (StopAutomation, lambda a, e: _changed({"stopped": automation.stop(a.automation_id)}, e)),
 }
 
 
+BRAIN = {"get_market_brief", "list_brain_tables", "ask_brain"}
+
+
 def definitions() -> list[dict]:
-    return [{"name": n, "description": m.__doc__, "schema": m.model_json_schema()} for n, (m, _) in TOOLS.items()]
+    hidden = set() if brain.ready() else BRAIN  # tools that can't work would only cost tokens
+    return [{"name": n, "description": m.__doc__, "schema": m.model_json_schema()} for n, (m, _) in TOOLS.items() if n not in hidden]
 
 
 def call(name: str, args: dict, emit) -> tuple[object, bool]:

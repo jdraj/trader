@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import automation, backtest, baskets, broker, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, strategies
+from . import automation, backtest, baskets, brain, broker, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, strategies
 from .ai import chat, passes
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -41,7 +41,7 @@ def seed():
 async def lifespan(_: FastAPI):
     seed()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick), automation.Worker(passes.tick)]
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick), automation.Worker(passes.tick), automation.Worker(brain.tick)]
     for w in workers:
         w.start()
     yield
@@ -571,6 +571,30 @@ def set_model(provider: str, b: ModelBody):
     _known(provider)
     db.set_setting(f"model_{provider}", b.model)
     return ai_status()
+
+
+# ---- Brain ----
+
+@app.get("/api/brain")
+def brain_status():
+    return brain.status()
+
+
+@app.put("/api/brain/key")
+def brain_connect(b: KeyBody):
+    brain.connect(b.key.strip())
+    return brain.status()
+
+
+@app.delete("/api/brain/key")
+def brain_disconnect():
+    brain.disconnect()
+    return brain.status()
+
+
+@app.post("/api/brain/refresh")
+def brain_refresh():
+    return brain.refresh()
 
 
 @app.get("/api/chats")

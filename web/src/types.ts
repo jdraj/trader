@@ -62,6 +62,7 @@ export type NoteView = "good" | "avoid" | "watch";
 export interface NewsNote { id: number; view: NoteView; reason: string; created: number; evidence: { title: string; url?: string; publisher?: string }[] }
 export interface NoteGroup { key: string; symbol: string | null; name: string; view: NoteView; since: number; last: number | null; change: number | null; currency: string | null; notes: NewsNote[] }
 export interface NoteList { items: NoteGroup[]; averages: Record<NoteView, number | null>; reviewed: number | null; auto: boolean; error: string | null }
+export interface BrainStatus { connected: boolean; stored_in: string | null; repo: string; ready: boolean; checking: boolean; updated: number | null; problems: Record<string, string>; message: string | null; tables: { name: string; rows: number; updated: number }[] }
 export interface MoomooAccount { id: string; real: boolean; label: string; markets: string[]; currency: string }
 export interface MoomooStatus { on: boolean; port: number; real: boolean; largest: number; connected: boolean; message: string | null; accounts: MoomooAccount[]; waiting: number }
 export interface MoomooPosition { symbol: string; code: string; name: string; qty: number; can_sell: number; cost: number | null; last: number | null; value: number | null; gain: number | null; currency: string; side: string }

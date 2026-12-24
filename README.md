@@ -80,6 +80,19 @@ What to expect:
 - Moomoo can't link a take profit to a stop loss, so real orders have no take profit.
 - An order is sent once. If Moomoo doesn't confirm it, the app looks it up and never sends it again by itself.
 
+## Connect the Brain
+
+The Brain is a separate, private GitHub repository that collects prices, company accounts, economic figures and futures positions every
+night. With it, the assistant can compare about 1,700 symbols at once and start from a one-page market brief, which uses few tokens.
+Trader works without it.
+
+1. In **Settings**, under **Brain**, follow the link to create a GitHub key.
+2. Limit the key to the Brain's repository, with **Contents** set to **Read-only**.
+3. Paste the key and click **Check and save key**. The first download is about 60 MB.
+
+The key goes in your computer's keychain and is only sent to GitHub. Trader checks for new data every hour while it's open. If GitHub can't
+be reached or the key expires, the last copy keeps working.
+
 ## Not built yet
 
 - Options

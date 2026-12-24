@@ -31,7 +31,7 @@ def main():
                            str(OUT / "Lib" / "site-packages"), "-r", str(ROOT / "requirements.txt")])
     shutil.copytree(ROOT / "trader", OUT / "app" / "trader", ignore=shutil.ignore_patterns("__pycache__"))
     # Fails the build here, rather than on someone's computer, if a library is missing.
-    subprocess.check_call([str(OUT / "python.exe"), "-c", "import trader.app, trader.pyworker, moomoo, anthropic, google.genai, yfinance"])
+    subprocess.check_call([str(OUT / "python.exe"), "-c", "import trader.app, trader.pyworker, moomoo, anthropic, google.genai, yfinance, duckdb; duckdb.sql('SELECT 1').fetchall()"])
 
 
 if __name__ == "__main__":

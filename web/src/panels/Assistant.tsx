@@ -14,6 +14,7 @@ const STEP: Record<string, string> = {
   place_simulated_order: "Placed a simulated order", set_simulated_protection: "Set stop loss and take profit", close_simulated_position: "Closed a position", cancel_simulated_order: "Cancelled an order",
   search_news: "Searched the news", read_story: "Read a story", get_betting_odds: "Checked betting odds", get_fund_moves: "Checked a fund's filings", get_insider_trades: "Checked insider trades",
   save_idea: "Saved an idea", list_ideas: "Read your ideas", save_note: "Saved a note", list_notes: "Read your notes", file_reply: "Saved what the reply suggests", file_nothing: "Found no complete idea to save",
+  get_market_brief: "Read the market brief", list_brain_tables: "Looked at what the Brain holds", ask_brain: "Asked the Brain",
   get_moomoo_accounts: "Checked Moomoo", propose_moomoo_order: "Wrote a Moomoo order for you to approve",
   start_automation: "Started an automation", stop_automation: "Stopped an automation",
 };
