@@ -61,6 +61,10 @@ class AnthropicProvider:
     def user(self, text: str) -> dict:
         return {"role": "user", "content": [{"type": "text", "text": text}]}
 
+    def without_reasoning(self, history: list[dict]) -> list[dict]:
+        return [{**m, "content": [b for b in m["content"] if b["type"] not in ("thinking", "redacted_thinking")]
+                 or [{"type": "text", "text": "(no reply)"}]} for m in history]
+
     def results(self, items) -> dict:
         return {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": call.id, "is_error": bad, "content": json.dumps(result, default=str)}
@@ -132,6 +136,9 @@ class GeminiProvider:
 
     def user(self, text: str) -> dict:
         return {"role": "user", "parts": [{"text": text}]}
+
+    def without_reasoning(self, history: list[dict]) -> list[dict]:
+        return history  # Gemini's signatures aren't tied to the instructions
 
     def results(self, items) -> dict:
         parts = []

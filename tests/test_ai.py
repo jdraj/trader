@@ -106,6 +106,25 @@ def test_gemini_tool_call_keeps_its_signature(server):
     assert server.requests[2][2]["contents"][:3] == second
 
 
+def test_chat_from_an_older_version_still_works(server):
+    keys.save("anthropic", "sk-ant-test-key")
+    server.replies = [claude([{"type": "thinking", "signature": "sig=="}, {"type": "text", "text": "Hi"}], "end_turn"), claude([{"type": "text", "text": "ok"}], "end_turn")]
+    chat_id = talk("hello", "anthropic")[0]["id"]
+    db.run("UPDATE chats SET setup=NULL")
+    talk("again", "anthropic", chat_id)
+    assert [b["type"] for b in server.requests[1][2]["messages"][1]["content"]] == ["text"]
+
+
+def test_database_from_an_older_version_is_upgraded(tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path / "old")
+    (tmp_path / "old").mkdir()
+    with sqlite3.connect(tmp_path / "old" / "trader.db") as c:
+        c.execute("CREATE TABLE chats(id INTEGER PRIMARY KEY, title TEXT NOT NULL, provider TEXT NOT NULL, history TEXT NOT NULL, view TEXT NOT NULL, updated REAL NOT NULL)")
+        c.execute("INSERT INTO chats VALUES(1,'t','anthropic','[]','[]',1)")
+    assert chat.get(1)["setup"] is None
+
+
 def test_cut_off_reply_never_acts(server):
     a = paper.create_account("Practice", "USD", 10_000)["id"]
     keys.save("anthropic", "sk-ant-test-key")

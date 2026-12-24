@@ -43,7 +43,18 @@ CREATE TABLE IF NOT EXISTS equity_history(
   time REAL NOT NULL, equity REAL NOT NULL, PRIMARY KEY(account_id, time)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS chats(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, provider TEXT NOT NULL,
-  history TEXT NOT NULL, view TEXT NOT NULL, updated REAL NOT NULL);
+  history TEXT NOT NULL, view TEXT NOT NULL, updated REAL NOT NULL, setup TEXT);
+CREATE TABLE IF NOT EXISTS news(
+  id INTEGER PRIMARY KEY, source TEXT NOT NULL, publisher TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
+  url TEXT NOT NULL UNIQUE, summary TEXT NOT NULL, published REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS news_time ON news(published);
+CREATE TABLE IF NOT EXISTS news_symbols(
+  news_id INTEGER NOT NULL REFERENCES news(id) ON DELETE CASCADE, symbol TEXT NOT NULL, PRIMARY KEY(news_id, symbol)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ideas(
+  id INTEGER PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, currency TEXT NOT NULL, direction TEXT NOT NULL,
+  title TEXT NOT NULL, thesis TEXT NOT NULL, risk TEXT NOT NULL, horizon TEXT NOT NULL, strength TEXT NOT NULL,
+  price REAL NOT NULL, stop REAL NOT NULL, target REAL NOT NULL, benchmark REAL, evidence TEXT NOT NULL, created REAL NOT NULL,
+  last_bar TEXT NOT NULL, check_bar TEXT NOT NULL, check_close REAL NOT NULL);
 """
 
 _ready: set[str] = set()
@@ -61,6 +72,8 @@ def connect():
         if path not in _ready:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
+            if "setup" not in {r["name"] for r in conn.execute("PRAGMA table_info(chats)")}:  # made by an earlier version
+                conn.execute("ALTER TABLE chats ADD COLUMN setup TEXT")
             _ready.add(path)
         yield conn
         conn.commit()

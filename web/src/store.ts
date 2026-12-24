@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api } from "./api";
 import type { Account, AiProvider, Backtest, CatalogItem, Drawings, Level, Strategy, Study, Trade } from "./types";
 
-export type View = "chart" | "strategies" | "accounts" | "settings";
+export type View = "chart" | "news" | "strategies" | "accounts" | "settings";
 export type Mode = "none" | "level" | "trend";
 export const INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "Day"], ["1wk", "Week"]] as const;
 
@@ -18,7 +18,8 @@ interface State {
   drawings: Record<string, Drawings>; aiLevels: Record<string, Level[]>;
   shownTrades: { symbol: string; interval: string; name: string; trades: Trade[] } | null;
   accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
-  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: boolean; ordersTurn: number;
+  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: boolean; ordersTurn: number; ideasTurn: number;
+  pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
   set: (p: Partial<State>) => void;
   toast: (text: string, bad?: boolean) => void;
   loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>;
@@ -32,7 +33,7 @@ export const useApp = create<State>((set, get) => ({
   symbol: saved("symbol", "DEMO:TREND"), interval: saved("interval", "1d"), mode: "none",
   studies: saved("studies", [{ name: "ema", params: { length: 20, source: "close" } }, { name: "rsi", params: { length: 14, source: "close" } }]),
   drawings: saved("drawings", {}), aiLevels: {}, shownTrades: null,
-  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, ordersTurn: 0,
+  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, ordersTurn: 0, ideasTurn: 0, pendingOrder: null,
   set: (p) => {
     set(p);
     for (const k of PERSIST) if (k in p) keep(k, p[k]);

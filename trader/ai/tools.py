@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import automation, backtest, indicators, market, paper, strategies
+from .. import automation, backtest, filings, ideas, indicators, market, news, odds, paper, strategies
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -137,6 +137,54 @@ class StopAutomation(Strict):
     automation_id: int
 
 
+class SearchNews(Strict):
+    """Search headlines from news, science, official and forum feeds, newest first. Without a query it returns the latest."""
+    query: str = Field("", max_length=100, description="Words that must all appear. Keep it to one or two.")
+    kind: Literal["markets", "world", "science", "official", "forum", "company"] | None = Field(None, description="company means stories about the user's watchlist")
+    symbol: str | None = Field(None, description="Only stories about this watchlist symbol")
+    hours: float = Field(48, gt=0, le=720)
+    limit: int = Field(40, ge=1, le=100)
+
+
+class ReadStory(Strict):
+    """Read the text of one story from search_news."""
+    news_id: int
+
+
+class GetOdds(Strict):
+    """Get what Polymarket bettors think will happen in the economy, politics, world events, tech and crypto. Chances and one-day changes are in percentage points."""
+    query: str = Field("", max_length=100, description="Words that must all appear, such as: fed. Empty for the most traded")
+
+
+class GetFund(Strict):
+    """See what a big fund bought and sold between its last two quarterly filings."""
+    fund: Literal[tuple(filings.FUNDS.values())]
+
+
+class GetInsiders(Strict):
+    """See open-market trades by a US company's own directors and executives over the last 90 days."""
+    symbol: str
+
+
+class SaveIdea(Strict):
+    """Save a trade idea for the user to review. The app records today's price and tracks how the idea turns out."""
+    symbol: str
+    direction: Literal["long", "short"]
+    title: str = Field(max_length=90, description="The idea in one plain sentence")
+    thesis: str = Field(max_length=700, description="Why the price should move, and why it may not have fully moved yet")
+    risk: str = Field(max_length=400, description="What would prove the idea wrong")
+    horizon: Literal["days", "weeks", "months"]
+    strength: Literal["weak", "fair", "strong"] = Field(description="How good the evidence is, not how large the gain could be")
+    stop: float
+    target: float
+    news_ids: list[int] = Field(default_factory=list, max_length=8, description="Stories that support it, from search_news")
+    other_evidence: list[str] = Field(default_factory=list, max_length=5, description="Odds, filings or price facts, one short line each")
+
+
+class ListIdeas(Strict):
+    """List saved ideas with how each has done and the overall record."""
+
+
 UpdateChart.model_rebuild()
 
 
@@ -190,6 +238,20 @@ def list_accounts(a, emit):
             "automations": automation.listing()}
 
 
+def search_news(a: SearchNews, emit):
+    news.refresh_if_stale(wait=True)
+    now = news.db.now()
+    return [{"id": n["id"], "title": n["title"], "publisher": n["publisher"], "hours_ago": round((now - n["published"]) / 3600, 1),
+             "symbols": n["symbols"], "summary": n["summary"][:220]}
+            for n in news.search(a.query, a.kind, a.symbol and market.clean_symbol(a.symbol), a.hours, a.limit)]
+
+
+def save_idea(a: SaveIdea, emit):
+    saved = ideas.save(**a.model_dump())
+    emit({"type": "refresh", "what": "ideas"})
+    return {k: saved[k] for k in ("id", "symbol", "price", "stop", "target")}
+
+
 def _changed(result, emit):
     emit({"type": "refresh", "what": "accounts"})
     return result
@@ -213,6 +275,13 @@ TOOLS = {
     "cancel_simulated_order": (CancelOrder, lambda a, e: _changed(paper.cancel(a.order_id), e)),
     "start_automation": (StartAutomation, lambda a, e: _changed(automation.start(
         a.strategy_id, a.account_id, a.symbol, a.interval), e)),
+    "search_news": (SearchNews, search_news),
+    "read_story": (ReadStory, lambda a, e: news.read(a.news_id)),
+    "get_betting_odds": (GetOdds, lambda a, e: odds.markets(a.query)[:25]),
+    "get_fund_moves": (GetFund, lambda a, e: filings.fund(next(k for k, v in filings.FUNDS.items() if v == a.fund))),
+    "get_insider_trades": (GetInsiders, lambda a, e: filings.insiders(market.clean_symbol(a.symbol))),
+    "save_idea": (SaveIdea, save_idea),
+    "list_ideas": (ListIdeas, lambda a, e: ideas.listing()),
     "stop_automation": (StopAutomation, lambda a, e: _changed({"stopped": automation.stop(a.automation_id)}, e)),
 }
 

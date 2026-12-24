@@ -32,7 +32,7 @@ export default function Settings() {
       <h2 className="group">Connections</h2>
       <section className="panel pad rows"><div><span><b>Market data</b><small>Yahoo Finance. Free, for personal use, and sometimes delayed.</small></span><span className="chip filled">On</span></div>
         <div><span><b>Moomoo</b><small>Real-time quotes and live orders you approve one by one. Not built yet.</small></span><span className="chip">Planned</span></div>
-        <div><span><b>News and events</b><small>RSS, Polymarket and fund filings, ranked by the assistant. Not built yet.</small></span><span className="chip">Planned</span></div></section>
+        <div><span><b>News and events</b><small>News, science and forum feeds, Polymarket odds and US filings. Choose sources under Ideas and news.</small></span><span className="chip filled">On</span></div></section>
       <p className="muted">Charts drawn with <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts™.</p>
     </div>
   );

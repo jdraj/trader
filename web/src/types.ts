@@ -45,3 +45,16 @@ export interface AiProvider { id: string; label: string; stored_in: string | nul
 export interface Level { price: number; label: string }
 export interface TrendLine { t1: number; p1: number; t2: number; p2: number }
 export interface Drawings { levels: Level[]; trends: TrendLine[] }
+export interface Story { id: number; source: string; publisher: string; kind: string; title: string; url: string; summary: string; published: number; symbols: string[] }
+export interface Source { id: string; name: string; kind: string; url: string; custom: boolean; on: boolean; error: string | null }
+export interface Odds { id: string; title: string; topic: string; url: string; volume_day: number; volume: number; ends: string; outcomes: { name: string; chance: number; change: number }[]; more: number; biggest_move: number }
+export interface Idea {
+  id: number; symbol: string; name: string; currency: string; direction: "long" | "short"; title: string; thesis: string; risk: string; horizon: string; strength: "weak" | "fair" | "strong";
+  price: number; stop: number; target: number; created: number; evidence: { title: string; url?: string; publisher?: string }[];
+  status: "open" | "target" | "stopped"; last: number | null; result: number | null; market: number | null; ended: string | null; error?: string;
+}
+export interface IdeaList { ideas: Idea[]; record: { count: number; open: number; target: number; stopped: number; average: number | null; against_market: number | null } }
+export interface FundMove { name: string; option: string | null; traded: number; action: string; change: number | null; weight: number }
+export interface Fund { name: string; period: string; previous: string; filed: string; url: string; total: number; positions: number; moves: FundMove[]; top: { name: string; option: string | null; weight: number }[] }
+export interface Insiders { symbol: string; since: string; reports: number; more: boolean; trades: { name: string; role: string; side: "buy" | "sell"; date: string; shares: number; price: number; value: number; planned: boolean }[] }
+export interface FilingsSetup { contact: string | null; funds: { id: string; name: string }[]; companies: { symbol: string; name: string }[] }

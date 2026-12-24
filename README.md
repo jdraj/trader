@@ -31,6 +31,9 @@ works without a key.
 - **Backtests** with fees and slippage, compared with buying and holding, and with the most recent 30% reported separately
   as unseen data.
 - **Simulation accounts** with market, limit and stop orders. A strategy can trade one by itself while the app is open.
+- **Ideas and news** from news, science, forum and official feeds, Polymarket odds, and US fund and insider filings. The
+  assistant can turn them into trade ideas with evidence, a stop loss and a target. The app then tracks how each one did
+  against the US market.
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
   it writes can't run until you approve it.
 
@@ -40,13 +43,18 @@ with `DEMO:` are made-up prices for trying things out offline.
 ## Not built yet
 
 - Moomoo quotes and live orders, each approved by you
-- News, Polymarket, fund filings and other event sources
 - Options
 
 ## Good to know
 
 - Prices come from Yahoo Finance through an unofficial library. They can be delayed, wrong or briefly unavailable, and are
   for personal use.
+- News loads when you open the page or ask the assistant, at most every 15 minutes. You can add any RSS feed under
+  **Ideas and news, News, Sources**. The assistant can't open Google News links or stories behind a paywall, so it only sees
+  those headlines.
+- The US regulator asks for a contact email before it shares filings. The app stores yours on your computer and sends it only to
+  sec.gov.
+- Ideas are the AI's opinion, drawn from sources that can be wrong or misleading. Give the track record time before you trust it.
 - Backtests are estimates. Orders are assumed to fill in full, dividends are folded into past prices, and stocks that no
   longer trade are missing. A good past result doesn't mean a good future one.
 - Hong Kong lot sizes differ by company and aren't checked, so round those orders yourself.

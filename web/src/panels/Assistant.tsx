@@ -12,6 +12,8 @@ const STEP: Record<string, string> = {
   search_symbols: "Searched symbols", get_prices: "Read prices", update_chart: "Updated the chart", list_strategies: "Read your strategies", save_rule_strategy: "Saved a strategy",
   save_python_strategy: "Wrote a Python strategy", run_backtest: "Ran a backtest", list_simulation_accounts: "Checked accounts", create_simulation_account: "Created an account",
   place_simulated_order: "Placed a simulated order", set_simulated_protection: "Set stop loss and take profit", close_simulated_position: "Closed a position", cancel_simulated_order: "Cancelled an order",
+  search_news: "Searched the news", read_story: "Read a story", get_betting_odds: "Checked betting odds", get_fund_moves: "Checked a fund's filings", get_insider_trades: "Checked insider trades",
+  save_idea: "Saved an idea", list_ideas: "Read your ideas",
   start_automation: "Started an automation", stop_automation: "Stopped an automation",
 };
 const IDEAS = ["What stands out on this chart? Mark the key levels.", "Build a strategy that buys dips in an uptrend, then test it here.", "Suggest a trade here with a stop loss and take profit, risking 1%.", "How are my simulation accounts doing?"];
@@ -36,7 +38,8 @@ function onEvent(e: any) {
     const c = e.change, symbol = c.symbol ?? s.symbol;
     s.set({ symbol, interval: c.interval ?? s.interval, studies: c.indicators ?? s.studies, ...(c.lines && { aiLevels: { ...s.aiLevels, [symbol]: c.lines } }) });
   }
-  if (e.type === "refresh") (e.what === "accounts" ? s.loadAccounts() : s.loadStrategies()).catch(() => {});
+  if (e.type === "refresh" && e.what === "ideas") s.set({ ideasTurn: s.ideasTurn + 1 });
+  else if (e.type === "refresh") (e.what === "accounts" ? s.loadAccounts() : s.loadStrategies()).catch(() => {});
   if (e.type === "backtest") s.set({ backtests: { ...s.backtests, [e.strategy_id]: e.result }, strategyId: e.strategy_id });
   if (e.type === "error") patch({ error: e.error });
   if (e.type === "done") patch({ note: e.note ?? undefined });
@@ -61,7 +64,22 @@ async function send(text: string, provider: string) {
   running = null; push();
 }
 
-export function Assistant() {
+/** Starts a new conversation from a button elsewhere in the app. */
+export function ask(text: string) {
+  const s = useApp.getState(), ready = s.ai.filter((a) => a.stored_in);
+  if (running) return s.toast("The assistant is still working. Wait for it to finish, or stop it.", true);
+  if (!ready.length) return s.toast("Add an AI key in Settings first.", true);
+  const provider = ready.find((a) => a.id === memory.provider) ?? ready[0];
+  memory = { chatId: null, messages: [], provider: provider.id };
+  send(text, provider.id);
+}
+export function useAssistantBusy() {
+  const [, render] = useState(0);
+  useEffect(() => { const f = () => render((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
+  return !!running;
+}
+
+export function Assistant({ ideas = IDEAS }: { ideas?: string[] }) {
   const s = useApp(), [, render] = useState(0), [text, setText] = useState(""), [chats, setChats] = useState<Chat[] | null>(null);
   const end = useRef<HTMLDivElement>(null), area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { const f = () => render((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
@@ -85,7 +103,7 @@ export function Assistant() {
       </div>
       {chats ? <ul className="chat-list">{chats.map((c) => <li key={c.id}><button type="button" onClick={() => open(c)}>{c.title}</button><Button kind="ghost" small icon="trash" aria-label={`Delete ${c.title}`} onClick={() => attempt(async () => { await api(`chats/${c.id}`, "DELETE"); if (memory.chatId === c.id) fresh(); setChats(await api("chats")); })} /></li>)}{!chats.length && <li className="empty">No past conversations.</li>}</ul>
         : <div className="messages">
-          {!memory.messages.length && <div className="ideas"><h3>What would you like to do?</h3>{IDEAS.map((x) => <button key={x} type="button" onClick={() => go(x)}>{x}</button>)}</div>}
+          {!memory.messages.length && <div className="ideas"><h3>What would you like to do?</h3>{ideas.map((x) => <button key={x} type="button" onClick={() => go(x)}>{x}</button>)}</div>}
           {memory.messages.map((m, i) => m.role === "you" ? <div key={i} className="you">{m.text}</div> : (
             <div key={i} className="ai">
               {!!m.steps?.length && <ul className="steps">{m.steps.map((x, n) => <li key={n} className={x.failed ? "failed" : ""} title={x.detail ?? undefined}>{x.running ? <span className="spinner" /> : <Icon name={x.failed ? "warn" : "check"} size={13} />}{STEP[x.name] ?? x.name}{x.failed && ": didn't work"}</li>)}</ul>}
@@ -94,7 +112,7 @@ export function Assistant() {
               {m.note && <p className="muted">{m.note}</p>}{m.error && <p className="error" role="alert">{m.error}</p>}
             </div>))}<div ref={end} /></div>}
       <form className="composer" onSubmit={(e) => { e.preventDefault(); go(text); }}>
-        <textarea ref={area} rows={1} value={text} placeholder={`Ask about ${s.symbol}`} aria-label="Message the assistant" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(text); } }} />
+        <textarea ref={area} rows={1} value={text} placeholder={s.view === "news" ? "Ask about the news" : `Ask about ${s.symbol}`} aria-label="Message the assistant" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(text); } }} />
         {running ? <Button kind="soft" icon="stop" aria-label="Stop" onClick={() => running?.abort()} /> : <Button type="submit" kind="primary" icon="send" aria-label="Send" disabled={!text.trim()} />}
       </form>
     </div>

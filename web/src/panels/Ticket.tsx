@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, usePolled } from "../api";
 import { money, price, qty as showQty } from "../format";
 import { attempt, useApp } from "../store";
@@ -14,7 +14,12 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
   const account = s.accounts.find((a) => a.id === s.accountId);
   const { data: presets } = usePolled<Record<string, Costs>>(() => api("costs"), "costs"); // crypto and forex have their own
   const up = (p: Partial<Draft>) => setDraft({ ...draft, ...p });
-  useEffect(() => { setDraft(emptyDraft); }, [s.symbol]); // prices from one symbol mean nothing on another
+  const filled = useRef("");
+  useEffect(() => { // an idea can fill in the ticket; otherwise start fresh, as prices from one symbol mean nothing on another
+    if (s.pendingOrder?.symbol === s.symbol) { setDraft({ ...emptyDraft, side: s.pendingOrder.side, stop: s.pendingOrder.stop, target: s.pendingOrder.target }); s.set({ pendingOrder: null }); }
+    else if (filled.current !== s.symbol) setDraft(emptyDraft);
+    filled.current = s.symbol;
+  }, [s.symbol, s.pendingOrder]);
   if (!instrument || !last) return <p className="empty">Waiting for prices.</p>;
   if (!account) return <p className="empty">Create a simulation account first, under Accounts.</p>;
   const entry = draft.type === "market" ? last : draft.price ?? last, sign = draft.side === "buy" ? 1 : -1;

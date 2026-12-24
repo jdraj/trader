@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import automation, backtest, db, indicators, keys, market, paper, strategies
+from . import automation, backtest, db, filings, ideas, indicators, keys, market, news, odds, paper, strategies
 from .ai import chat
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -289,6 +289,93 @@ def start_automation(b: AutomationBody):
 @app.delete("/api/automations")
 def stop_automations(id: int | None = None):
     return {"stopped": automation.stop(id)}
+
+
+# ---- News and ideas ----
+
+@app.get("/api/news")
+def list_news(q: str = "", kind: str | None = None, symbol: str | None = None):
+    loading = news.refresh_if_stale(wait=False)
+    return {"items": news.search(q, kind or None, symbol or None), "loading": loading, "updated": db.get_setting("news_at")}
+
+
+@app.post("/api/news/refresh")
+def refresh_news():
+    news.refresh()
+    return {"ok": True}
+
+
+class SourceBody(BaseModel):
+    name: str = Field("", max_length=100)
+    url: str = Field(min_length=8, max_length=1000)
+    kind: str
+
+
+class SwitchBody(BaseModel):
+    on: bool
+
+
+@app.get("/api/news/sources")
+def news_sources():
+    return news.sources()
+
+
+@app.post("/api/news/sources")
+def add_news_source(b: SourceBody):
+    return news.add_source(b.name, b.url, b.kind)
+
+
+@app.put("/api/news/sources/{source_id}")
+def switch_news_source(source_id: str, b: SwitchBody):
+    return news.set_source(source_id, b.on)
+
+
+@app.delete("/api/news/sources/{source_id}")
+def remove_news_source(source_id: str):
+    return news.remove_source(source_id)
+
+
+@app.get("/api/odds")
+def list_odds():
+    return odds.markets()
+
+
+class ContactBody(BaseModel):
+    email: str = Field(max_length=200)
+
+
+@app.get("/api/filings")
+def filings_setup():
+    us = [w for w in news.watchlist() if w["symbol"].replace("-", "").isalpha() and not w["symbol"].endswith("-USD")
+          and not {"etf", "fund", "index"} & set(w["name"].lower().split())]  # funds have no insiders
+    return {"contact": filings.contact(), "funds": [{"id": k, "name": v} for k, v in filings.FUNDS.items()], "companies": us}
+
+
+@app.put("/api/filings/contact")
+def set_filings_contact(b: ContactBody):
+    filings.set_contact(b.email)
+    return filings_setup()
+
+
+@app.get("/api/filings/fund/{cik}")
+def fund_moves(cik: str):
+    return filings.fund(cik)
+
+
+@app.get("/api/filings/insiders")
+def insider_trades(symbol: str):
+    return filings.insiders(market.clean_symbol(symbol))
+
+
+@app.get("/api/ideas")
+def list_ideas():
+    return ideas.listing()
+
+
+@app.delete("/api/ideas/{idea_id}")
+def delete_idea(idea_id: int):
+    ideas.delete(idea_id)
+    return {"ok": True}
 
 
 # ---- AI ----

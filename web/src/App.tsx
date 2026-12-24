@@ -5,10 +5,11 @@ import { attempt, useApp, type View } from "./store";
 import { Icon } from "./ui";
 import ChartView from "./views/ChartView";
 import Accounts from "./views/Accounts";
+import News from "./views/News";
 import Settings from "./views/Settings";
 
 const Strategies = lazy(() => import("./views/Strategies"));
-const NAV: [View, string][] = [["chart", "Chart"], ["strategies", "Strategies"], ["accounts", "Accounts"], ["settings", "Settings"]];
+const NAV: [View, string][] = [["chart", "Chart"], ["news", "Ideas and news"], ["strategies", "Strategies"], ["accounts", "Accounts"], ["settings", "Settings"]];
 
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 5v22M22 5v22" stroke="#f5f2e8" strokeWidth="2" strokeLinecap="round" /><rect x="6.5" y="12" width="7" height="10" rx="2" fill="#f5f2e8" /><rect x="18.5" y="9" width="7" height="10" rx="2" fill="#d8b477" /></svg>
@@ -35,6 +36,7 @@ export default function App() {
       <main>
         {s.view === "chart" && <ChartView />}
         {s.view === "strategies" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Strategies /></Suspense>}
+        {s.view === "news" && <News />}
         {s.view === "accounts" && <Accounts />}
         {s.view === "settings" && <Settings />}
       </main>
