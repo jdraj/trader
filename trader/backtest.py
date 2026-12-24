@@ -108,8 +108,8 @@ def run(strategy: Strategy, symbol: str, interval: str, cash: float = 10_000, co
     if not 0 <= holdout_percent <= 80:
         raise TraderError("The unseen period must be between 0% and 80%.")
     frame, info = market.candles(symbol, interval)
-    from .strategy import default_costs
-    costs = costs or default_costs(info.currency)
+    from .strategy import costs_for, default_costs
+    costs = costs or costs_for(info.symbol, default_costs(info.currency))
     full = market.closed_bars(frame, interval)
     # Signals see all history, so indicators are warmed up before the chosen start date.
     entry, exit_, warnings = signals(strategy, full)

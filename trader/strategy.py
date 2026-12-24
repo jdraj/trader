@@ -1,4 +1,5 @@
 """What a strategy is, and how it becomes entry and exit signals."""
+import re
 from typing import Literal
 
 import pandas as pd
@@ -149,7 +150,7 @@ class Costs(Strict):
     """Trading costs. Slippage is the price moving against you between decision and fill."""
     per_order: float = Field(0.99, ge=0)
     percent: float = Field(0.03, ge=0, le=10)
-    per_unit: float = Field(0.003, ge=0)
+    per_unit: float = Field(0, ge=0)
     slippage_bps: float = Field(5, ge=0, le=1000)
 
     def fee(self, qty: float, price: float) -> float:
@@ -166,5 +167,18 @@ COST_PRESETS = {
 }
 
 
+# Share fees don't apply to these. Rough figures: an exchange's trading fee, and a currency spread.
+KIND_COSTS = {
+    "crypto": Costs(per_order=0, percent=0.1, per_unit=0, slippage_bps=5),
+    "forex": Costs(per_order=0, percent=0, per_unit=0, slippage_bps=2),
+}
+
+
 def default_costs(currency: str) -> Costs:
     return COST_PRESETS.get(currency, Costs(per_order=1, percent=0.1, per_unit=0, slippage_bps=10))
+
+
+def costs_for(symbol: str, stock_costs: Costs) -> Costs:
+    """An account's or a currency's costs are for shares; crypto (BTC-USD) and forex (MYR=X) have their own."""
+    kind = "forex" if symbol.endswith("=X") else "crypto" if re.search(r"-[A-Z]{3,4}$", symbol) else None
+    return KIND_COSTS.get(kind, stock_costs)

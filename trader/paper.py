@@ -9,7 +9,7 @@ import math
 
 from . import db, market
 from .errors import TraderError
-from .strategy import Costs, default_costs
+from .strategy import Costs, costs_for, default_costs
 
 log = logging.getLogger("trader.paper")
 FRESH = 150  # a one-minute bar this recent (seconds) means the market is trading now
@@ -221,7 +221,7 @@ def _add_protection(c, account_id, symbol, held, stop, target, parent, source, t
 
 def _cannot_afford(c, acct, symbol, change, price) -> str | None:
     """No borrowing: total position size, long or short, can't exceed equity."""
-    costs = Costs.model_validate_json(acct["costs"])
+    costs = costs_for(symbol, Costs.model_validate_json(acct["costs"]))
     held = {r["symbol"]: (r["qty"], r["last_price"])
             for r in c.execute("SELECT * FROM positions WHERE account_id=?", (acct["id"],))}
     old = held.get(symbol, (0.0, price))[0]
@@ -239,7 +239,7 @@ def _cannot_afford(c, acct, symbol, change, price) -> str | None:
 
 def _fill(c, order: dict, price: float, t: float) -> None:
     acct = dict(c.execute("SELECT * FROM accounts WHERE id=?", (order["account_id"],)).fetchone())
-    costs = Costs.model_validate_json(acct["costs"])
+    costs = costs_for(order["symbol"], Costs.model_validate_json(acct["costs"]))
     buying = order["side"] == "buy"
     sign = 1 if buying else -1
     current = c.execute("SELECT * FROM positions WHERE account_id=? AND symbol=?",

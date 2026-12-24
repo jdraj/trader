@@ -2,7 +2,7 @@ import pytest
 
 from trader import automation, db, paper, strategies
 from trader.errors import TraderError
-from trader.strategy import Costs
+from trader.strategy import Costs, costs_for
 
 FREE = Costs(per_order=0, percent=0, per_unit=0, slippage_bps=0)
 
@@ -157,3 +157,8 @@ def test_deleting_an_account_removes_everything(fake_market, acct):
     paper.place(acct, "AAPL", "buy", "market", 1, stop_loss=90)
     paper.delete_account(acct)
     assert not db.rows("SELECT * FROM orders") and not db.rows("SELECT * FROM positions")
+
+
+def test_share_fees_do_not_apply_to_crypto_or_forex():
+    shares = Costs(per_order=3)
+    assert [costs_for(s, shares).per_order for s in ("AAPL", "BRK-B", "1155.KL", "BTC-USD", "MYR=X")] == [3, 3, 3, 0, 0]

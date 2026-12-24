@@ -147,7 +147,8 @@ def test_yahoo_data_is_normalised(monkeypatch):
 
         def history(self, **kw):
             i = pd.date_range("2024-01-01", periods=3, tz="Asia/Kuala_Lumpur")
-            return pd.DataFrame({"Open": [1, 2, np.nan], "High": [1, 2, 3], "Low": [1, 2, 3], "Close": [1, 2, 3], "Volume": [5, 5, 5], "Dividends": 0, "Stock Splits": 0}, index=i)
+            return pd.DataFrame({"Open": [1, 2, np.nan], "High": [1, 1.9, 3], "Low": [1, 2, 3], "Close": [1, 2, 3], "Volume": [5, 5, 5], "Dividends": 0, "Stock Splits": 0}, index=i)
     monkeypatch.setattr(yfinance, "Ticker", Ticker)
     df, info = market.candles("1155.kl", "1d")
     assert (info.currency, info.kind, info.lot, len(df)) == ("MYR", "stock", 100, 2) and list(df) == market.COLUMNS
+    assert df.high.iloc[1] == 2

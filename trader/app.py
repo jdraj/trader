@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from . import automation, backtest, db, indicators, keys, market, paper, strategies
 from .ai import chat
 from .errors import TraderError
-from .strategy import COST_PRESETS, Costs, default_costs
+from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
 
 log = logging.getLogger("trader")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -215,7 +215,7 @@ class ProtectBody(BaseModel):
 
 @app.get("/api/costs")
 def cost_presets():
-    return {**{k: v.model_dump() for k, v in COST_PRESETS.items()}, "other": default_costs("").model_dump()}
+    return {**{k: v.model_dump() for k, v in (COST_PRESETS | KIND_COSTS).items()}, "other": default_costs("").model_dump()}
 
 
 @app.get("/api/accounts")

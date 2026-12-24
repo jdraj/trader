@@ -49,6 +49,7 @@ with `DEMO:` are made-up prices for trying things out offline.
   for personal use.
 - Backtests are estimates. Orders are assumed to fill in full, dividends are folded into past prices, and stocks that no
   longer trade are missing. A good past result doesn't mean a good future one.
+- Hong Kong lot sizes differ by company and aren't checked, so round those orders yourself.
 - Python strategies run with your user's permissions. Only run code you have read.
 - Your accounts, strategies and chats stay in the `data` folder. API keys go in your computer's keychain, or in a private file
   in `data` if there isn't one. When you use the assistant, your messages and what it looks up go to the provider you chose.

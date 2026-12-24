@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, usePolled } from "../api";
 import { money, price, qty as showQty } from "../format";
 import { attempt, useApp } from "../store";
-import type { Instrument, Order } from "../types";
+import type { Costs, Instrument, Order } from "../types";
 import { Button, Field, NumberInput, Segmented, Select } from "../ui";
 
 export interface Draft { side: "buy" | "sell"; type: "market" | "limit" | "stop"; qty: number | null; price: number | null; stop: number | null; target: number | null }
@@ -12,6 +12,7 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
   const s = useApp();
   const [busy, setBusy] = useState(false), [risk, setRisk] = useState<number | null>(1);
   const account = s.accounts.find((a) => a.id === s.accountId);
+  const { data: presets } = usePolled<Record<string, Costs>>(() => api("costs"), "costs"); // crypto and forex have their own
   const up = (p: Partial<Draft>) => setDraft({ ...draft, ...p });
   useEffect(() => { setDraft(emptyDraft); }, [s.symbol]); // prices from one symbol mean nothing on another
   if (!instrument || !last) return <p className="empty">Waiting for prices.</p>;
@@ -23,7 +24,7 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
   const size = () => {
     const each = draft.stop ? sign * (entry - draft.stop) : 0;
     if (!risk || each <= 0) return;
-    const c = account.costs, most = (account.buying_power - c.per_order) / (entry * (1 + c.percent / 100 + c.slippage_bps / 10000) + c.per_unit);
+    const c = presets?.[instrument.kind] ?? account.costs, most = (account.buying_power - c.per_order) / (entry * (1 + c.percent / 100 + c.slippage_bps / 10000) + c.per_unit);
     const n = Math.floor(Math.min((account.equity * risk) / 100 / each, most) / instrument.lot + 1e-9) * instrument.lot;
     up({ qty: Number(Math.max(n, 0).toFixed(4)) });
   };

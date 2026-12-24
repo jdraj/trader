@@ -37,7 +37,7 @@ class Instrument:
         """Smallest tradable quantity."""
         if self.kind in ("crypto", "forex"):
             return 0.0001
-        return 100 if self.symbol.endswith(".KL") else 1
+        return 100 if self.symbol.endswith((".KL", ".SI")) else 1
 
     def as_dict(self) -> dict:
         return {**asdict(self), "lot": self.lot}
@@ -71,6 +71,8 @@ class YahooProvider:
         frame = raw.rename(columns=str.lower)[COLUMNS]
         frame = frame.dropna(subset=["open", "high", "low", "close"]).astype(float)
         frame = frame[~frame.index.duplicated(keep="last")].sort_index()
+        # Yahoo sometimes sends a high or low that the open or close lies outside of.
+        frame["high"], frame["low"] = frame[["open", "high", "close"]].max(axis=1), frame[["open", "low", "close"]].min(axis=1)
         tz = meta.get("exchangeTimezoneName") or str(frame.index.tz or "UTC")
         frame.index = frame.index.tz_localize(tz) if frame.index.tz is None else frame.index.tz_convert(tz)
         return frame, Instrument(

@@ -4,7 +4,7 @@ import threading
 
 from . import db, indicators, market, paper, strategies
 from .errors import TraderError
-from .strategy import Costs, Strategy, distances, quantity, signals
+from .strategy import Costs, Strategy, costs_for, distances, quantity, signals
 
 log = logging.getLogger("trader.automation")
 EVERY = 15
@@ -72,7 +72,7 @@ def step(a: dict) -> None:
             price = float(closed["close"].iloc[-1])
             atr = float(indicators.atr(closed)["value"].iloc[-1])
             stop_d, target_d = distances(spec, price, atr)
-            costs = Costs.model_validate(acct["costs"])
+            costs = costs_for(a["symbol"], Costs.model_validate(acct["costs"]))
             # Leave room for the price to move a little before the order fills.
             qty = quantity(spec, acct["equity"], price, stop_d, info.lot, costs)
             room = quantity(Strategy.model_validate({**spec.model_dump(), "sizing": {"type": "equity_percent", "value": 100}}),
