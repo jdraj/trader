@@ -13,6 +13,7 @@ const PATHS: Record<string, string> = {
   level: "M4 12h16M8 12h0M16 12h0", trend: "M5 18 19 6", trash: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12", send: "M12 19V6M6 11l6-6 6 6",
   stop: "M8 8h8v8H8z", spark: "M12 4c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z", check: "m5 12 5 5 9-10",
   warn: "M12 4 3 19h18L12 4ZM12 10v4M12 16.5v0", history: "M5 12a7 7 0 1 0 2.3-5.2L5 9M5 4.5V9h4.5M12 8.5V12l2.5 1.5", play: "M8 5v14l11-7Z",
+  bell: "M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5ZM10 20.5h4", alerts: "M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5ZM10 20.5h4",
   indicator: "M3 14c3 0 3-7 6-7s3 10 6 10 3-6 6-6", copy: "M9 9h10v10H9zM15 9V5H5v10h4", more: "M6 12h0M12 12h0M18 12h0", download: "M12 4v11M7 11l5 5 5-5M5 20h14",
 };
 export const Icon = ({ name, size = 18 }: { name: string; size?: number }) => (

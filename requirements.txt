@@ -3,6 +3,7 @@ uvicorn>=0.30,<1
 pandas>=2.2,<4
 numpy>=2,<3
 yfinance>=1.0,<2
+websockets>=13,<18
 anthropic>=2.25,<3
 google-genai>=3.12,<4
 keyring>=25,<26

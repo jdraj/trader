@@ -24,7 +24,7 @@ function Provider({ p }: { p: AiProvider }) {
   );
 }
 export default function Settings() {
-  const s = useApp();
+  const s = useApp(), { data: feed } = usePolled<{ yahoo: boolean; moomoo: boolean; markets: string[] }>(() => api("live"), "feed", 5000);
   return (
     <div className="page narrow"><header className="page-head"><h1>Settings</h1></header>
       <h2 className="group">AI assistant <Info about="what the AI sees">Your messages, the symbol on screen, and any prices, news, strategies and accounts the assistant looks up, including your Moomoo balances when you ask about them, are sent to the provider you choose.</Info></h2>
@@ -33,7 +33,7 @@ export default function Settings() {
       <section className="panel pad rows"><div><span>Theme</span><Segmented label="Theme" value={s.theme} onChange={(theme) => s.set({ theme })} options={[["dark", "Dark"], ["light", "Light"]]} /></div>
         <div><span>Colour-blind friendly prices <Info about="colour-blind friendly prices">Shows gains in blue and losses in orange instead of green and red.</Info></span><Switch label="Colour-blind friendly prices" on={s.safeColors} onChange={(safeColors) => s.set({ safeColors })} /></div></section>
       <h2 className="group">Connections</h2>
-      <section className="panel pad rows"><div><span><b>Market data</b><small>Yahoo Finance. Free, for personal use, and sometimes delayed.</small></span><span className="chip filled">On</span></div>
+      <section className="panel pad rows"><div><span><b>Market data</b><small>{feed?.moomoo ? `Live from Moomoo for ${feed.markets.map((m) => ({ US: "US", HK: "Hong Kong", SG: "Singapore", MY: "Malaysian" })[m]).join(" and ")} shares, and from Yahoo Finance for the rest.` : "Streams from Yahoo Finance. Free, for personal use, and late for some exchanges."}</small></span><span className={`chip ${feed && (feed.yahoo || feed.moomoo) ? "filled" : ""}`}>{!feed ? "" : feed.yahoo || feed.moomoo ? "Live" : "Connecting"}</span></div>
         <div><span><b>News and events</b><small>News, science and forum feeds, Polymarket odds and US filings. Choose sources under Ideas and news.</small></span><span className="chip filled">On</span></div></section>
       <BrainSetup />
       <MoomooSetup />

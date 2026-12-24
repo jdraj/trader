@@ -101,8 +101,8 @@ def tick() -> None:
 class Worker:
     """Background thread that repeats a few jobs, such as filling simulated orders and running automations."""
 
-    def __init__(self, *jobs):
-        self._jobs = jobs
+    def __init__(self, *jobs, every: float = EVERY):
+        self._jobs, self._every = jobs, every
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="trader-worker", daemon=True)
 
@@ -113,7 +113,7 @@ class Worker:
                     job()
                 except Exception:
                     log.exception("Background job failed")
-            self._stop.wait(EVERY)
+            self._stop.wait(self._every)
 
     def start(self):
         self._thread.start()

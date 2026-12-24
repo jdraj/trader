@@ -4,6 +4,7 @@ import { Card, GroupBars, RangeBar } from "../charts/research";
 import { palette } from "../charts/theme";
 import { TimeChart } from "../charts/viz";
 import { compact, day as nice, percent, price, signedPercent, tone } from "../format";
+import { useTick } from "../live";
 import { ask } from "../panels/Assistant";
 import { attempt, useApp } from "../store";
 import type { Company as Data } from "../types";
@@ -21,12 +22,14 @@ function Page({ c }: { c: Data }) {
   const margins = useMemo(() => ([["net", "Profit margin"], ["operating", "Operating margin"]] as const).map(([k, name], i) => ({ name, color: colors.series[i], points: c.margins.filter((m) => m[k] != null).map((m) => ({ time: stamp(m.end), value: m[k]! })) })).filter((l) => l.points.length > 1), [c, colors]);
   const value = useMemo(() => c.value.filter((v) => v.pe <= 150), [c]), middle = useMemo(() => [...c.value].map((v) => v.pe).sort((a, b) => a - b)[Math.floor(c.value.length / 2)], [c]);
   const valueLines = useMemo(() => [{ name: "Price to earnings", color: colors.series[0], points: value.map((v) => ({ time: stamp(v.day), value: v.pe })) }, { name: "Its own middle", color: colors.text, dashed: true, points: value.length ? [value[0], value.at(-1)!].map((v) => ({ time: stamp(v.day), value: middle })) : [] }], [value, middle, colors]);
+  const tick = useTick(c.symbol);
   const watched = s.watch?.some((w) => w.symbol === c.symbol), pe = c.ratios.pe;
   return <>
     <header className="company-head"><div><h1>{c.name}</h1><p className="muted">{[c.symbol, c.sector, c.industry].filter(Boolean).join(", ")}</p></div>
-      {c.price != null && <strong>{price(c.price)}</strong>}{c.shariah && <span className="chip filled">Shariah-compliant</span>}
+      {(tick ?? c).price != null && <strong>{price((tick ?? c).price)}</strong>}{tick && <b className={tone(tick.change_percent)}>{signedPercent(tick.change_percent)}</b>}{c.shariah && <span className="chip filled">Shariah-compliant</span>}
       <span className="grow" />
       {c.next_report && <div className="next-report"><small>Next results</small><b>{nice(c.next_report.day)}{c.next_report.estimate ? ", estimated" : ""}</b></div>}
+      <Button small icon="bell" onClick={() => s.set({ alerting: { symbol: c.symbol } })}>Alert</Button>
       <Button small icon="chart" onClick={() => s.set({ view: "chart", interval: "1d" })}>Chart</Button>
       {!watched && <Button small icon="plus" onClick={() => attempt(() => s.addWatch({ symbol: c.symbol, name: c.name }))}>Watch</Button>}
       <Button small icon="spark" onClick={() => { if (s.ai.some((a) => a.stored_in)) s.set({ view: "chart", interval: "1d", side: "assistant", sideOpen: true }); ask(`Look at the accounts of ${c.name} (${c.symbol}). In plain words: is the business growing and profitable, is its debt a worry, and is the share price high or low against its sector and its own past? What would you check next?`); }}>Ask the assistant</Button></header>

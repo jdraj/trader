@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { path7za } = require("7zip-bin");
 const { bringOver, findData } = require("../src/data");
+const { Notices } = require("../src/notices");
 const { download, unpack } = require("../src/opend");
 const { Updates } = require("../src/updates");
 
@@ -69,4 +70,23 @@ test("an update is only downloaded when asked", async () => {
   assert.equal(updater.asked, 0);
   assert.deepEqual(await u.download(), { state: "ready", version: "2.0.0" });
   assert.equal((await u.check()).state, "ready"); // a later check doesn't forget the download
+});
+
+test("alerts become notifications once, unless Trader is already in front of you", async () => {
+  let kept, inUse = false, answer = { latest: 7, events: [] };
+  const shown = [], asked = [];
+  const notices = new Notices({ look: async (after) => { asked.push(after); return answer; }, last: () => kept, keep: (id) => { kept = id; }, inUse: () => inUse, show: (title, _text, event) => shown.push([title, event.symbol]) });
+  await notices.once(); // the first look only notes where to start
+  answer = { latest: 8, events: [{ title: "AAPL is above 110", text: "", kind: "price", symbol: "AAPL" }] };
+  await notices.once();
+  await notices.once();
+  assert.deepEqual(shown, [["AAPL is above 110", "AAPL"]]);
+  inUse = true;
+  answer = { ...answer, latest: 9 };
+  await notices.once();
+  inUse = false;
+  answer = { latest: 15, events: Array.from({ length: 6 }, (_, i) => ({ title: `N${i}`, text: "", kind: "news", symbol: null })) };
+  await notices.once();
+  assert.deepEqual(shown.slice(1).map(([t]) => t), ["N0", "N1", "N2", "N3", "2 more alerts"]);
+  assert.deepEqual(asked, [undefined, 7, 8, 8, 9]);
 });

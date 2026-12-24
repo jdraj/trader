@@ -72,6 +72,22 @@ async function main() {
   console.log(`    live search: ${live.data[0]?.symbol ?? JSON.stringify(live.data)}, live prices: ${prices.data.close?.at(-1) ?? JSON.stringify(prices.data)}`);
   console.log("ok  charts and Python strategies work");
 
+  // Closing the window keeps the server and alerts going, and an alert that goes off is passed on.
+  const now = (await call(page, "POST", "live", { symbols: ["DEMO:TREND"] })).data["DEMO:TREND"].price;
+  for (const [side, value] of [["above", now * 1.00002], ["below", now * 0.99998]]) await call(page, "POST", "alerts", { symbol: "DEMO:TREND", spec: { kind: "price", side, value } }); // one side may be reached already
+  await menu.getByRole("button", { name: "Alerts" }).click();
+  await page.getByText(/^DEMO:TREND goes/).first().waitFor();
+  const hide = () => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.close(); return w.isDestroyed() || w.isVisible(); });
+  assert.equal(await hide(), false, "closing hides the window");
+  const told = () => JSON.parse(fs.readFileSync(path.join(old, "desktop.json"), "utf8")).lastNotice > 0;
+  for (let i = 0; i < 60 && !told(); i++) await new Promise((r) => setTimeout(r, 1000));
+  assert.ok(told(), "the alert went off with the window closed");
+  await app.evaluate(({ app, BrowserWindow }) => { app.emit("second-instance"); return BrowserWindow.getAllWindows()[0].isVisible(); }).then((seen) => assert.ok(seen, "opening Trader again shows the window"));
+  await page.getByText(/^DEMO:TREND (is|went) /).first().waitFor();
+  await shot(page, "alerts");
+  await page.evaluate(() => window.desktop.background.set({ keep: false }));
+  console.log("ok  alerts work with the window closed");
+
   // Closing asks first when a strategy is running.
   const account = (await call(page, "GET", "accounts")).data[0].id;
   assert.equal((await call(page, "POST", "automations", { strategy_id: made.data.id, account_id: account, symbol: "DEMO:TREND", interval: "1d" })).status, 200);
@@ -102,6 +118,7 @@ async function main() {
   await page.waitForTimeout(500);
   await page.evaluate(() => document.querySelector(".moomoo-setup").scrollIntoView());
   await shot(page, "settings");
+  await page.evaluate(() => window.desktop.background.set({ keep: false }));
   const status = await call(page, "PUT", "moomoo", { on: true });
   assert.match(status.data.message, /OpenD isn't running/);
   await answer(app, "showMessageBox", { response: 0 }); // the strategy came over too

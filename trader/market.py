@@ -172,6 +172,11 @@ _locks: dict[tuple[str, str], threading.Lock] = {}
 _guard = threading.Lock()
 
 
+def demo_price(symbol: str, at: float) -> float:
+    _, seed, drift, vol = _demo.SYMBOLS[symbol]
+    return float(_demo._price(np.array([at]), seed, drift, vol)[0])
+
+
 def provider_for(symbol: str) -> Provider:
     return _demo if symbol.startswith("DEMO:") else _yahoo
 

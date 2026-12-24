@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api, usePolled } from "../api";
 import PriceChart, { studyLabel, type ChartLine, type Marker } from "../charts/PriceChart";
 import { price, signedPercent, toChartTime, tone } from "../format";
+import { useLiveBar, useTick } from "../live";
 import { Assistant } from "../panels/Assistant";
 import { Orders, Positions } from "../panels/Orders";
 import { Ticket, emptyDraft, type Draft } from "../panels/Ticket";
@@ -30,6 +31,7 @@ export default function ChartView() {
   const [held, setHeld] = useState<ChartData | undefined>();
   if (data && data !== held) setHeld(data);
   const shown = data ?? (held?.instrument.symbol === s.symbol && !error ? held : undefined);
+  const tick = useTick(s.symbol), bar = useLiveBar(shown, s.interval, tick);
   const account = s.accounts.find((a) => a.id === s.accountId);
   const { data: orders = [] } = usePolled<Order[]>(() => (account ? api(`accounts/${account.id}/orders`) : Promise.resolve([])), `${account?.id}|${s.ordersTurn}`);
   const [heldOrders, setHeldOrders] = useState<{ id?: number; rows: Order[] }>({ rows: [] });
@@ -38,6 +40,7 @@ export default function ChartView() {
   const open = list.filter((o) => o.status === "open");
   const drawings = s.drawings[s.symbol] ?? NONE;
   const labels = useMemo(() => Object.fromEntries(s.catalog.map((c) => [c.name, c.label])), [s.catalog]);
+  const lastPrice = tick?.price ?? shown?.close.at(-1);
   const position = account?.positions.find((p) => p.symbol === s.symbol);
 
   const protect = (role: "stop" | "target", at: number) => attempt(async () => {
@@ -46,6 +49,9 @@ export default function ChartView() {
     finally { await s.loadAccounts(); reload(); }
     s.toast(`${role === "stop" ? "Stop loss" : "Take profit"} moved to ${price(at)}`);
   });
+  const moveAlert = (id: number, at: number) => attempt(async () => {
+    try { await api(`alerts/${id}`, "PUT", { symbol: s.symbol, spec: { kind: "price", side: at > (lastPrice ?? at) ? "above" : "below", value: at } }); } finally { await s.loadAlerts(); }
+  }, `Alert moved to ${price(at)}`);
   const lines: ChartLine[] = [
     ...(position ? [{ id: "pos", price: position.avg_price, label: position.qty > 0 ? "Long" : "Short", color: "entry" as const }] : []),
     ...open.filter((o) => o.symbol === s.symbol && o.price).map((o) => ({ id: `o${o.id}`, price: o.price!, label: o.role === "stop" ? "Stop loss" : o.role === "target" ? "Take profit" : `${o.side === "buy" ? "Buy" : "Sell"} ${o.type}`, color: (o.role === "stop" ? "stop" : o.role === "target" ? "target" : "entry") as ChartLine["color"], onDrag: o.role === "stop" || o.role === "target" ? (v: number) => protect(o.role as "stop", v) : undefined })),
@@ -53,6 +59,7 @@ export default function ChartView() {
     ...(draft.stop ? [{ id: "ds", price: draft.stop, label: "New stop", color: "stop" as const, onDrag: (v: number) => setDraft({ ...draft, stop: v }) }] : []),
     ...(draft.target ? [{ id: "dt", price: draft.target, label: "New target", color: "target" as const, onDrag: (v: number) => setDraft({ ...draft, target: v }) }] : []),
     ...(s.aiLevels[s.symbol] ?? []).map((l, i) => ({ id: `a${i}`, price: l.price, label: l.label, color: "ai" as const })),
+    ...(s.alerts ?? []).flatMap((a) => (a.active && a.symbol === s.symbol && a.spec.kind === "price" ? [{ id: `n${a.id}`, price: a.spec.value, label: "Alert", color: "alert" as const, onDrag: (v: number) => moveAlert(a.id, v) }] : [])),
     ...drawings.levels.map((l, i) => ({ id: `l${i}`, price: l.price, label: l.label, color: "level" as const, onDrag: (v: number) => s.draw(s.symbol, { ...drawings, levels: drawings.levels.map((x, n) => (n === i ? { ...x, price: v } : x)) }) })),
   ];
   const test = s.shownTrades?.symbol === s.symbol && s.shownTrades.interval === s.interval ? s.shownTrades : null;
@@ -61,16 +68,17 @@ export default function ChartView() {
     if (!shown) return [];
     return list.filter((o) => o.symbol === s.symbol && o.status === "filled").map((o) => ({ time: toChartTime(o.filled_at!, shown.instrument.timezone), buy: o.side === "buy", text: `${o.side === "buy" ? "Bought" : "Sold"} ${o.qty}` }));
   }, [test, list, shown?.instrument, s.symbol]);
-  const n = shown?.close.length ?? 0, lastPrice = shown?.close[n - 1], change = n > 1 ? 100 * (lastPrice! / shown!.close[n - 2] - 1) : null;
+  const n = shown?.close.length ?? 0, change = tick?.change_percent ?? (n > 1 ? 100 * (lastPrice! / shown!.close[n - 2] - 1) : null);
   const drawn = drawings.levels.length + drawings.trends.length + (s.aiLevels[s.symbol]?.length ?? 0);
   return (
     <div className={`chart-view ${s.watchOpen ? "" : "no-watch"} ${s.sideOpen ? "" : "no-side"}`}>
       <header className="toolbar">
         <Button kind="ghost" small icon="fold" aria-label={s.watchOpen ? "Hide watchlist" : "Show watchlist"} aria-pressed={s.watchOpen} onClick={() => s.set({ watchOpen: !s.watchOpen })} />
         <button type="button" className="symbol-button" onClick={() => s.set({ searchOpen: "open" })} title="Find a symbol (Ctrl or Cmd + K)"><Icon name="search" size={16} /><b>{s.symbol}</b><span>{shown?.instrument.name}</span></button>
-        {lastPrice !== undefined && <div className="last"><b>{price(lastPrice)}</b><small>{shown!.instrument.currency}</small><span className={tone(change)}>{signedPercent(change)}</span><Info about="this price">{shown!.instrument.source}. {shown!.instrument.delay_note} The change is against the previous bar.</Info></div>}
+        {shown && lastPrice !== undefined && <div className="last"><b>{price(lastPrice)}</b><small>{shown.instrument.currency}</small><span className={tone(change)}>{signedPercent(change)}</span>{tick && !tick.late && tick.source !== "Demo" && <span className="live-dot" title={`Live from ${tick.source}`}>Live</span>}<Info about="this price">{tick ? `${tick.source === "Demo" ? "Made up" : `Streaming from ${tick.source}`}${tick.late ? ", but this exchange sends free prices late, often by 15 minutes" : ""}. The change is since the last close.` : `${shown.instrument.source}. ${shown.instrument.delay_note} The change is against the previous bar.`}</Info></div>}
         {shown?.instrument.source === "Demo" && <span className="chip warn">Made-up prices</span>}
         {shown?.instrument.kind === "stock" && <Button small icon="company" onClick={() => s.set({ view: "company" })}>Company</Button>}
+        <Button small kind="ghost" icon="bell" aria-label={`Set an alert for ${s.symbol}`} title="Set an alert" onClick={() => s.set({ alerting: { symbol: s.symbol } })} />
         <span className="grow" />
         <Segmented small label="Bar size" value={s.interval} options={INTERVALS} onChange={(interval) => s.set({ interval })} />
         <Menu label="Add an indicator" align="right" button={<><Icon name="indicator" size={16} />Indicators</>}>{(close) => <div className="menu-list">{[true, false].map((over) => <div key={String(over)}><h4>{over ? "On the price" : "In its own pane"}</h4>{s.catalog.filter((c) => c.overlay === over).map((c) => <button key={c.name} type="button" onClick={() => { close(); if (Object.keys(c.params).length) setAdding({ name: c.name, params: { ...c.params } }); else s.set({ studies: [...s.studies, { name: c.name, params: {} }] }); }}>{c.label}</button>)}</div>)}</div>}</Menu>
@@ -85,7 +93,7 @@ export default function ChartView() {
       <section className="chart-area panel" aria-label="Chart">
         {test && <div className="chart-banner">Showing {test.trades.length} backtest trades from {test.name}<Button small onClick={() => s.set({ shownTrades: null })}>Hide</Button></div>}
         {s.mode !== "none" && <div className="chart-banner">{s.mode === "level" ? "Click the chart to add price levels. Drag a level to move it." : "Click where the line starts, then where it ends."}<Button small onClick={() => s.set({ mode: "none" })}>Done</Button></div>}
-        {shown && n ? <PriceChart data={shown} interval={s.interval} theme={s.theme} safeColors={s.safeColors} lines={lines} markers={markers} drawings={drawings} mode={s.mode} labels={labels}
+        {shown && n ? <PriceChart data={shown} live={bar} interval={s.interval} theme={s.theme} safeColors={s.safeColors} lines={lines} markers={markers} drawings={drawings} mode={s.mode} labels={labels}
           focusTime={test?.trades.at(-1)?.exit_time ?? null} onDraw={(d) => { s.draw(s.symbol, d); if (s.mode === "trend") s.set({ mode: "none" }); }} onRemoveStudy={(i) => s.set({ studies: s.studies.filter((_, x) => x !== i) })} />
           : error ? <div className="empty tall"><Icon name="warn" size={28} /><h3>No prices for {s.symbol}</h3><p>{error}</p><div className="row"><Button onClick={reload}>Try again</Button><Button onClick={() => s.set({ symbol: "DEMO:TREND" })}>Open demo prices</Button></div></div>
             : <div className="loading"><span className="spinner" /></div>}

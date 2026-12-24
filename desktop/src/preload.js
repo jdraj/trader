@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("desktop", {
     install: () => ipcRenderer.invoke("update:install"),
     onChange: listen("update:changed"),
   },
+  background: { status: () => ipcRenderer.invoke("background:status"), set: (change) => ipcRenderer.invoke("background:set", change) },
+  onNotice: listen("notice:open"),
   opend: {
     status: () => ipcRenderer.invoke("opend:status"),
     download: () => ipcRenderer.invoke("opend:download"),
