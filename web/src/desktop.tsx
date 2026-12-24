@@ -56,7 +56,7 @@ export function UpdateSign() {
 function UpdateRow({ version }: { version: string }) {
   const u = useUpdates();
   const text = { unsupported: "Updates work in the installed app.", idle: "", checking: "Checking for updates", none: "You have the latest version.", available: `Version ${"version" in u ? u.version : ""} is available.`,
-    downloading: `Downloading, ${"percent" in u ? u.percent : 0}%`, ready: `Version ${"version" in u ? u.version : ""} is ready. It installs when you restart or close Trader.`, error: "message" in u ? u.message : "" }[u.state];
+    downloading: `Downloading, ${"percent" in u ? u.percent : 0}%`, ready: `Version ${"version" in u ? u.version : ""} is ready. Trader closes for a minute or two while it installs, then opens again.`, error: "message" in u ? u.message : "" }[u.state];
   return <div><span><b>Trader {version}</b><small role="status" className={u.state === "error" ? "error" : ""}>{text}</small></span>
     {u.state === "available" ? <Button small kind="primary" icon="download" onClick={() => desktop!.updates.download()}>Download</Button>
       : u.state === "ready" ? <Button small kind="primary" onClick={() => desktop!.updates.install()}>Restart to update</Button>

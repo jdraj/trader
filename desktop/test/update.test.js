@@ -39,16 +39,15 @@ async function main() {
   const restart = page.getByRole("main").getByRole("button", { name: "Restart to update" });
   await restart.waitFor().catch(async (e) => { console.log("shown instead:", await page.locator("[role=status]").allInnerTexts()); throw e; });
   console.log("ok  downloaded");
-  const closed = app.waitForEvent("close", { timeout: 90000 });
   await restart.click();
-  await closed.catch(async (e) => { console.log(version(), execFileSync("tasklist", { encoding: "utf8" }).split("\n").filter((l) => /trader|python/i.test(l)).join("\n")); throw e; });
-  console.log("ok  closed to install");
-  for (let i = 0; i < 90 && !version().startsWith("1.1.0"); i++) await wait(2000);
-  assert.ok(version().startsWith("1.1.0"), `still ${version()}`);
-  let running = "";
-  for (let i = 0; i < 30 && !running.includes("Trader.exe"); i++) { await wait(2000); running = execFileSync("tasklist", { encoding: "utf8" }); }
-  assert.match(running, /Trader\.exe/, "Trader opens again by itself");
-  console.log(`ok  updated from ${before} to ${version()} and reopened`);
+  // Not Playwright's own "close" event: that also waits for the installer, which Trader started.
+  const clicked = Date.now(), tasks = () => execFileSync("tasklist", { encoding: "utf8" });
+  let running = tasks();
+  while (Date.now() - clicked < 300000 && (/Trader-Setup/.test(running) || !/Trader\.exe/.test(running) || !version().startsWith("1.1.0"))) { await wait(2000); running = tasks(); }
+  const seconds = Math.round((Date.now() - clicked) / 1000);
+  assert.ok(version().startsWith("1.1.0"), `still ${version()} after ${seconds} seconds`);
+  assert.match(running, /Trader\.exe/, `Trader didn't open again within ${seconds} seconds`);
+  console.log(`ok  updated from ${before} to ${version()} and reopened after ${seconds} seconds`);
   execFileSync("taskkill", ["/IM", "Trader.exe", "/T", "/F"]);
   feed.close();
 }
