@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import automation, backtest, filings, ideas, indicators, market, news, odds, paper, strategies
+from .. import automation, backtest, broker, filings, ideas, indicators, market, news, notes, odds, paper, strategies
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -181,6 +181,36 @@ class SaveIdea(Strict):
     other_evidence: list[str] = Field(default_factory=list, max_length=5, description="Odds, filings or price facts, one short line each")
 
 
+class SaveNote(Strict):
+    """Save a short note on what news means for one investment, so the user can follow it over time."""
+    name: str = Field(max_length=80, description="Company, fund, currency, commodity, coin or sector")
+    symbol: str | None = Field(None, description="Yahoo-style symbol, such as NVDA, 1155.KL or GC=F. Leave out if it has none")
+    view: Literal["good", "avoid", "watch"] = Field(description="good: more attractive to own. avoid: less so. watch: matters, but unclear which way")
+    reason: str = Field(max_length=500, description="How the news reaches the price, and what is still uncertain")
+    news_ids: list[int] = Field(default_factory=list, max_length=8)
+    other_evidence: list[str] = Field(default_factory=list, max_length=5)
+
+
+class ListNotes(Strict):
+    """List the current note on each investment and how its price moved since."""
+
+
+class GetMoomoo(Strict):
+    """See the user's Moomoo accounts, real and paper, with balances, positions and orders. Only when they ask about them or want a trade there."""
+
+
+class ProposeOrder(Strict):
+    """Write an order for the user's Moomoo account. It is NOT sent: the user must approve it in the app first. Only when they ask for a trade there."""
+    account_id: str = Field(description="From get_moomoo_accounts")
+    symbol: str
+    side: Literal["buy", "sell"]
+    type: Literal["market", "limit"] = "limit"
+    qty: int = Field(gt=0)
+    price: float | None = Field(None, description="For limit orders")
+    stop_loss: float | None = Field(None, description="For buys in a real account. Placed at Moomoo after the buy fills")
+    reason: str = Field(max_length=400, description="Why, and what would prove it wrong")
+
+
 class ListIdeas(Strict):
     """List saved ideas with how each has done and the overall record."""
 
@@ -252,6 +282,26 @@ def save_idea(a: SaveIdea, emit):
     return {k: saved[k] for k in ("id", "symbol", "price", "stop", "target")}
 
 
+def save_note(a: SaveNote, emit):
+    saved = notes.save(**a.model_dump())
+    emit({"type": "refresh", "what": "notes"})
+    return saved
+
+
+def _no_moomoo():
+    raise TraderError(broker.status()["message"] or "Moomoo isn't connected. The user can switch it on in Settings.")
+
+
+def list_notes(a, emit):
+    return [{**{k: i[k] for k in ("symbol", "name", "view", "change")}, "reason": i["notes"][0]["reason"]} for i in notes.listing()["items"]]
+
+
+def propose_order(a: ProposeOrder, emit):
+    t = broker.create(**a.model_dump(), source="ai")
+    emit({"type": "refresh", "what": "moomoo"})
+    return {"status": "waiting for the user's approval, not sent", **{k: t[k] for k in ("id", "symbol", "side", "type", "qty", "price", "stop_loss", "env")}}
+
+
 def _changed(result, emit):
     emit({"type": "refresh", "what": "accounts"})
     return result
@@ -281,6 +331,10 @@ TOOLS = {
     "get_fund_moves": (GetFund, lambda a, e: filings.fund(next(k for k, v in filings.FUNDS.items() if v == a.fund))),
     "get_insider_trades": (GetInsiders, lambda a, e: filings.insiders(market.clean_symbol(a.symbol))),
     "save_idea": (SaveIdea, save_idea),
+    "save_note": (SaveNote, save_note),
+    "list_notes": (ListNotes, list_notes),
+    "get_moomoo_accounts": (GetMoomoo, lambda a, e: [broker.account(x["id"]) for x in broker.status()["accounts"]] or _no_moomoo()),
+    "propose_moomoo_order": (ProposeOrder, propose_order),
     "list_ideas": (ListIdeas, lambda a, e: ideas.listing()),
     "stop_automation": (StopAutomation, lambda a, e: _changed({"stopped": automation.stop(a.automation_id)}, e)),
 }

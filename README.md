@@ -3,7 +3,8 @@
 A personal trading workspace that runs on your own computer: charts, strategy testing, simulation accounts, and an AI
 assistant that uses your own Anthropic or Gemini key.
 
-**Everything it trades today is simulated.** It can't reach a broker or spend real money.
+Trading is simulated unless you connect [Moomoo](#connect-moomoo). Real-money orders are off until you switch them on, and each
+one waits for your approval.
 
 ## Start it
 
@@ -34,16 +35,40 @@ works without a key.
 - **Ideas and news** from news, science, forum and official feeds, Polymarket odds, and US fund and insider filings. The
   assistant can turn them into trade ideas with evidence, a stop loss and a target. The app then tracks how each one did
   against the US market.
+- **Notes** on what the news means for each stock or other item: looks good, better avoided, or worth watching. Each note links to
+  its stories and shows how the price moved afterwards.
+- **Moomoo** accounts, positions and orders. You or the assistant can write an order, and only you can approve it.
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
   it writes can't run until you approve it.
 
 Symbols follow Yahoo Finance: `AAPL`, `1155.KL` (Bursa Malaysia), `0700.HK`, `D05.SI`, `BTC-USD`, `MYR=X`. Symbols starting
 with `DEMO:` are made-up prices for trying things out offline.
 
+## Connect Moomoo
+
+1. Open an account in the Moomoo app if you don't have one.
+2. Download OpenD from Moomoo's website, under API. Choose the version with a window.
+3. Open OpenD and log in. The first time, Moomoo asks you to complete a questionnaire and agreements.
+4. Leave OpenD running. In this app, open **Settings** and switch on **Trade through Moomoo**.
+
+Start with the Moomoo paper account. To place real orders, switch on **Allow real-money orders** in Settings, then click Unlock in
+OpenD and enter your trading password there. This app never asks for that password.
+
+What to expect:
+
+- **This has only been tested against a stand-in for OpenD, not a real Moomoo account.** Check the first few orders in the Moomoo app.
+- Moomoo's paper accounts cover US and Hong Kong shares, take market and limit orders, and don't take stop orders. Bursa Malaysia
+  shares can only be traded with real money.
+- Orders are for shares and funds, market or limit, and good for the day.
+- A stop loss goes in as its own order at Moomoo after the whole buy fills. This app must be open at that moment. If it can't be
+  placed, the Accounts page says so.
+- Moomoo can't link a take profit to a stop loss, so real orders have no take profit.
+- An order is sent once. If Moomoo doesn't confirm it, the app looks it up and never sends it again by itself.
+
 ## Not built yet
 
-- Moomoo quotes and live orders, each approved by you
 - Options
+- Charts from Moomoo's live prices
 
 ## Good to know
 
@@ -58,7 +83,8 @@ with `DEMO:` are made-up prices for trying things out offline.
 - Backtests are estimates. Orders are assumed to fill in full, dividends are folded into past prices, and stocks that no
   longer trade are missing. A good past result doesn't mean a good future one.
 - Hong Kong lot sizes differ by company and aren't checked, so round those orders yourself.
-- Python strategies run with your user's permissions. Only run code you have read.
+- Python strategies are kept from using files, the internet and other programs, but that isn't a full safeguard. Only run code you
+  have read.
 - Your accounts, strategies and chats stay in the `data` folder. API keys go in your computer's keychain, or in a private file
   in `data` if there isn't one. When you use the assistant, your messages and what it looks up go to the provider you chose.
 - This is a tool, not financial advice.

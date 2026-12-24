@@ -55,6 +55,15 @@ CREATE TABLE IF NOT EXISTS ideas(
   title TEXT NOT NULL, thesis TEXT NOT NULL, risk TEXT NOT NULL, horizon TEXT NOT NULL, strength TEXT NOT NULL,
   price REAL NOT NULL, stop REAL NOT NULL, target REAL NOT NULL, benchmark REAL, evidence TEXT NOT NULL, created REAL NOT NULL,
   last_bar TEXT NOT NULL, check_bar TEXT NOT NULL, check_close REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS notes(
+  id INTEGER PRIMARY KEY, symbol TEXT, name TEXT NOT NULL, view TEXT NOT NULL, reason TEXT NOT NULL,
+  evidence TEXT NOT NULL, price REAL, currency TEXT, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS tickets(
+  id INTEGER PRIMARY KEY, account TEXT NOT NULL, env TEXT NOT NULL, label TEXT NOT NULL, symbol TEXT NOT NULL, code TEXT NOT NULL,
+  name TEXT NOT NULL, currency TEXT NOT NULL, side TEXT NOT NULL, type TEXT NOT NULL, qty REAL NOT NULL, price REAL NOT NULL,
+  price_source TEXT NOT NULL, stop_loss REAL, reason TEXT, source TEXT NOT NULL, created REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting', message TEXT, sent REAL, order_id TEXT, filled REAL NOT NULL DEFAULT 0, fill_price REAL,
+  stop_state TEXT, stop_order_id TEXT, stop_message TEXT, stop_tried REAL);
 """
 
 _ready: set[str] = set()

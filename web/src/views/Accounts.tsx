@@ -3,10 +3,11 @@ import { api, usePolled } from "../api";
 import { palette } from "../charts/theme";
 import { Allocation, ResultBars, TimeChart } from "../charts/viz";
 import { money, percent, signedMoney, signedPercent, tone, when } from "../format";
+import { MoomooAccounts } from "../panels/Moomoo";
 import { Orders, Positions } from "../panels/Orders";
 import { attempt, useApp } from "../store";
 import type { Account, Automation, Costs, Order, Point } from "../types";
-import { Button, Confirm, Field, Info, Modal, NumberInput, Select, Table, Tabs, TextInput } from "../ui";
+import { Button, Confirm, Field, Info, Modal, NumberInput, Segmented, Select, Table, Tabs, TextInput } from "../ui";
 
 const CURRENCIES = [["USD", "US dollar"], ["MYR", "Malaysian ringgit"], ["HKD", "Hong Kong dollar"], ["SGD", "Singapore dollar"], ["JPY", "Japanese yen"], ["AUD", "Australian dollar"], ["CNY", "Chinese yuan"], ["GBP", "British pound"], ["EUR", "Euro"]] as const;
 export const COST_FIELDS: [keyof Costs, string, string, string][] = [
@@ -29,6 +30,11 @@ function NewAccount({ onClose }: { onClose: () => void }) {
 }
 
 export default function Accounts() {
+  const s = useApp(), live = s.accountsTab === "moomoo";
+  const tabs = <Segmented label="Kind of account" value={s.accountsTab} onChange={(accountsTab) => s.set({ accountsTab })} options={[["sim", "Simulation"], ["moomoo", s.moomoo?.waiting ? `Moomoo (${s.moomoo.waiting} waiting)` : "Moomoo"]]} />;
+  return live ? <div className="page"><header className="page-head"><h1>Accounts</h1>{tabs}</header><MoomooAccounts /></div> : <Simulation tabs={tabs} />;
+}
+function Simulation({ tabs }: { tabs: React.ReactNode }) {
   const s = useApp(), [making, setMaking] = useState(false), [ask, setAsk] = useState<"reset" | "delete" | null>(null), [tab, setTab] = useState<"positions" | "orders" | "history" | "automations">("positions");
   const a = s.accounts.find((x) => x.id === s.accountId);
   const { data: orders = [] } = usePolled<Order[]>(() => (a ? api(`accounts/${a.id}/orders`) : Promise.resolve([])), `${a?.id}|orders`, 10000);
@@ -39,7 +45,7 @@ export default function Accounts() {
   const closed = orders.filter((o) => o.realized != null).sort((x, y) => x.filled_at! - y.filled_at!).slice(-40);
   const gain = a ? a.equity - a.starting_cash : 0;
   return (
-    <div className="page"><header className="page-head"><h1>Simulation accounts</h1><span className="grow" />
+    <div className="page"><header className="page-head"><h1>Accounts</h1>{tabs}<span className="grow" />
       {!!active.length && <Button kind="danger" icon="stop" onClick={() => attempt(async () => { await api("automations", "DELETE"); reload(); }, "All automations stopped")}>{active.length === 1 ? "Stop the automation" : `Stop all ${active.length} automations`}</Button>}
       <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>New account</Button></header>
       <div className="account-picker" role="group" aria-label="Choose an account">{s.accounts.map((x) => <button key={x.id} type="button" aria-pressed={x.id === a?.id} onClick={() => s.set({ accountId: x.id })}><span>{x.name}</span><b>{money(x.equity, x.currency)}</b><small className={tone(x.equity - x.starting_cash)}>{signedPercent(100 * (x.equity / x.starting_cash - 1))}</small></button>)}</div>

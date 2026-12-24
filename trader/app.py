@@ -13,8 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import automation, backtest, db, filings, ideas, indicators, keys, market, news, odds, paper, strategies
-from .ai import chat
+from . import automation, backtest, broker, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, strategies
+from .ai import chat, passes
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
 
@@ -40,10 +40,13 @@ def seed():
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     seed()
-    worker = automation.Worker()
-    worker.start()
+    # Separate threads, so a slow broker or AI never delays simulated orders.
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick), automation.Worker(passes.tick)]
+    for w in workers:
+        w.start()
     yield
-    worker.stop()
+    for w in workers:
+        w.stop()
 
 
 app = FastAPI(title="Trader", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -378,6 +381,113 @@ def delete_idea(idea_id: int):
     return {"ok": True}
 
 
+class ReviewBody(BaseModel):
+    provider: str
+
+
+class AutoBody(ReviewBody):
+    on: bool
+
+
+@app.get("/api/notes")
+def list_notes():
+    return notes.listing()
+
+
+@app.post("/api/notes/review")
+def review_notes(b: ReviewBody):
+    return {"added": passes.review_news(b.provider)}
+
+
+@app.put("/api/notes/auto")
+def auto_notes(b: AutoBody):
+    passes.set_auto(b.on, b.provider)
+    return {"ok": True}
+
+
+@app.delete("/api/notes/{note_id}")
+def delete_note(note_id: int):
+    notes.delete(note_id)
+    return {"ok": True}
+
+
+# ---- Moomoo ----
+
+class MoomooBody(BaseModel):
+    on: bool | None = None
+    port: int | None = None
+    real: bool | None = None
+    largest: float | None = None
+
+
+class TicketBody(BaseModel):
+    account_id: str
+    symbol: str
+    side: Literal["buy", "sell"]
+    type: Literal["market", "limit"]
+    qty: float
+    price: float | None = None
+    stop_loss: float | None = None
+
+
+@app.get("/api/moomoo")
+def moomoo_status():
+    return broker.status()
+
+
+@app.put("/api/moomoo")
+def moomoo_settings(b: MoomooBody):
+    broker.configure(**b.model_dump(exclude_none=True))
+    return broker.status()
+
+
+@app.get("/api/moomoo/prices")
+def moomoo_prices():
+    return broker.live_prices()
+
+
+@app.get("/api/moomoo/quote")
+def moomoo_quote(symbol: str):
+    return broker.quote(symbol)
+
+
+@app.get("/api/moomoo/accounts/{account_id}")
+def moomoo_account(account_id: str):
+    return broker.account(account_id)
+
+
+@app.delete("/api/moomoo/accounts/{account_id}/orders/{order_id}")
+def moomoo_cancel(account_id: str, order_id: str):
+    return broker.cancel(account_id, order_id)
+
+
+@app.get("/api/moomoo/tickets")
+def moomoo_tickets():
+    return broker.tickets()
+
+
+@app.post("/api/moomoo/tickets")
+def moomoo_ticket(b: TicketBody):
+    return broker.create(**b.model_dump())
+
+
+@app.post("/api/moomoo/tickets/{ticket_id}/approve")
+def moomoo_approve(ticket_id: int, request: Request):
+    if not request.headers.get("origin"):  # browsers always send it; a script on this computer usually doesn't
+        raise TraderError("Orders can only be approved in the app.")
+    return broker.approve(ticket_id)
+
+
+@app.post("/api/moomoo/tickets/{ticket_id}/dismiss")
+def moomoo_dismiss(ticket_id: int):
+    return broker.dismiss(ticket_id)
+
+
+@app.post("/api/moomoo/tickets/{ticket_id}/stop")
+def moomoo_retry_stop(ticket_id: int):
+    return broker.retry_stop(ticket_id)
+
+
 # ---- AI ----
 
 class KeyBody(BaseModel):
@@ -393,6 +503,7 @@ class ChatBody(BaseModel):
     provider: str
     chat_id: int | None = None
     screen: dict = Field(default_factory=dict)
+    want_ideas: bool = False
 
 
 @app.get("/api/ai")
@@ -456,11 +567,21 @@ def delete_chat(chat_id: int):
     return {"ok": True}
 
 
+class SaveBody(BaseModel):
+    text: str = Field(max_length=100_000)
+
+
+@app.post("/api/chats/{chat_id}/save")
+def save_from_chat(chat_id: int, b: SaveBody):
+    saved = chat.file_reply(chat_id, b.text)
+    return {"ideas": saved.count("save_idea"), "notes": saved.count("save_note")}
+
+
 @app.post("/api/chat")
 def send_chat(b: ChatBody):
     def lines():
         try:
-            for event in chat.send(b.text, b.provider, b.chat_id, b.screen):
+            for event in chat.send(b.text, b.provider, b.chat_id, b.screen, b.want_ideas):
                 yield json.dumps(event, default=str) + "\n"
         except TraderError as e:
             yield json.dumps({"type": "error", "error": str(e)}) + "\n"

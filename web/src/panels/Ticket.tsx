@@ -4,6 +4,7 @@ import { money, price, qty as showQty } from "../format";
 import { attempt, useApp } from "../store";
 import type { Costs, Instrument, Order } from "../types";
 import { Button, Field, NumberInput, Segmented, Select } from "../ui";
+import { LiveOrder } from "./Moomoo";
 
 export interface Draft { side: "buy" | "sell"; type: "market" | "limit" | "stop"; qty: number | null; price: number | null; stop: number | null; target: number | null }
 export const emptyDraft: Draft = { side: "buy", type: "market", qty: null, price: null, stop: null, target: null };
@@ -21,6 +22,10 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
     filled.current = s.symbol;
   }, [s.symbol, s.pendingOrder]);
   if (!instrument || !last) return <p className="empty">Waiting for prices.</p>;
+  const live = s.moomoo?.accounts.find((a) => a.id === s.brokerId);
+  const picker = <Field label="Account"><Select wide label="Account" value={live ? `m${live.id}` : String(account?.id ?? "")} onChange={(v) => s.set(v.startsWith("m") ? { brokerId: v.slice(1) } : { brokerId: null, accountId: +v })}
+    options={[...s.accounts.map((a) => [String(a.id), `Simulation: ${a.name} (${a.currency})`] as const), ...(s.moomoo?.accounts ?? []).map((a) => [`m${a.id}`, a.label] as const)]} /></Field>;
+  if (live) return <LiveOrder account={live} picker={picker} instrument={instrument} last={last} draft={draft} up={up} />;
   if (!account) return <p className="empty">Create a simulation account first, under Accounts.</p>;
   const entry = draft.type === "market" ? last : draft.price ?? last, sign = draft.side === "buy" ? 1 : -1;
   const wrong = instrument.currency !== account.currency;
@@ -46,7 +51,7 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
   };
   return (
     <form className="ticket" onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <Field label="Account"><Select wide label="Simulation account" value={String(account.id)} onChange={(v) => s.set({ accountId: +v })} options={s.accounts.map((a) => [String(a.id), `${a.name} (${a.currency})`])} /></Field>
+      {picker}
       <div className="sides" role="group" aria-label="Side"><button type="button" className="buy" aria-pressed={draft.side === "buy"} onClick={() => up({ side: "buy", stop: null, target: null })}>Buy</button><button type="button" className="sell" aria-pressed={draft.side === "sell"} onClick={() => up({ side: "sell", stop: null, target: null })}>Sell</button></div>
       <Segmented label="Order type" value={draft.type} onChange={(type) => up({ type, price: type === "market" ? null : draft.price ?? Number(last.toPrecision(6)) })} options={[["market", "Market"], ["limit", "Limit"], ["stop", "Stop"]]} />
       {draft.type !== "market" && <Field label={draft.type === "limit" ? "Limit price" : "Trigger price"} info={draft.type === "limit" ? "Fills at this price or better." : "Becomes a market order once price reaches this level. The fill can be worse than the trigger."}><NumberInput label="Price" value={draft.price} min={0} onChange={(v) => up({ price: v })} unit={instrument.currency} /></Field>}

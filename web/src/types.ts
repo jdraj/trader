@@ -58,3 +58,17 @@ export interface FundMove { name: string; option: string | null; traded: number;
 export interface Fund { name: string; period: string; previous: string; filed: string; url: string; total: number; positions: number; moves: FundMove[]; top: { name: string; option: string | null; weight: number }[] }
 export interface Insiders { symbol: string; since: string; reports: number; more: boolean; trades: { name: string; role: string; side: "buy" | "sell"; date: string; shares: number; price: number; value: number; planned: boolean }[] }
 export interface FilingsSetup { contact: string | null; funds: { id: string; name: string }[]; companies: { symbol: string; name: string }[] }
+export type NoteView = "good" | "avoid" | "watch";
+export interface NewsNote { id: number; view: NoteView; reason: string; created: number; evidence: { title: string; url?: string; publisher?: string }[] }
+export interface NoteGroup { key: string; symbol: string | null; name: string; view: NoteView; since: number; last: number | null; change: number | null; currency: string | null; notes: NewsNote[] }
+export interface NoteList { items: NoteGroup[]; averages: Record<NoteView, number | null>; reviewed: number | null; auto: boolean; error: string | null }
+export interface MoomooAccount { id: string; real: boolean; label: string; markets: string[]; currency: string }
+export interface MoomooStatus { on: boolean; port: number; real: boolean; largest: number; connected: boolean; message: string | null; accounts: MoomooAccount[]; waiting: number }
+export interface MoomooPosition { symbol: string; code: string; name: string; qty: number; can_sell: number; cost: number | null; last: number | null; value: number | null; gain: number | null; currency: string; side: string }
+export interface MoomooOrder { id: string; symbol: string; name: string; side: "buy" | "sell"; type: string; qty: number; price: number | null; trigger: number | null; filled: number; fill_price: number | null; status: string; open: boolean; time: string; currency: string; message: string | null }
+export interface MoomooDetail extends MoomooAccount { total: number | null; cash: number | null; invested: number | null; power: number | null; positions: MoomooPosition[]; orders: MoomooOrder[] }
+export interface LiveTicket {
+  id: number; account: string; env: "real" | "paper"; label: string; symbol: string; name: string; currency: string; side: "buy" | "sell"; type: "market" | "limit"; qty: number; price: number; price_source: string;
+  stop_loss: number | null; reason: string | null; source: string; created: number; status: "waiting" | "sending" | "sent" | "filled" | "cancelled" | "failed" | "unclear" | "dismissed" | "expired"; message: string | null;
+  filled: number; fill_price: number | null; stop_state: "waiting" | "sending" | "placed" | "failed" | "unclear" | null; stop_message: string | null;
+}

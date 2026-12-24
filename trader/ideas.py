@@ -1,7 +1,7 @@
 """Trade ideas, and an honest record of how they turned out."""
 import json
 
-from . import db, market
+from . import db, market, notes
 from .errors import TraderError
 
 BENCHMARK = "SPY"
@@ -17,15 +17,10 @@ def save(symbol: str, direction: str, title: str, thesis: str, risk: str, horizo
     if not sign * (price - stop) > 0 or not sign * (target - price) > 0 or min(stop, target) <= 0:
         raise TraderError(f"The price is {price:g}. For a {direction} idea the stop must be {'below' if sign > 0 else 'above'} it "
                           f"and the target {'above' if sign > 0 else 'below'} it.")
-    evidence = []
-    for n in dict.fromkeys(news_ids):
-        r = db.row("SELECT id,title,url,publisher,published FROM news WHERE id=?", (n,))
-        if not r:
-            raise TraderError(f"There is no story {n}. Cite ids that search_news returned.")
-        evidence.append(r)
-    evidence += [{"title": x[:300]} for x in other_evidence if x.strip()]
-    if not evidence:
-        raise TraderError("An idea needs at least one piece of evidence.")
+    evidence = notes.cite(news_ids, other_evidence)
+    if db.row("SELECT 1 FROM ideas WHERE symbol=? AND direction=? AND stop=? AND target=? AND created>?",
+              (symbol, direction, stop, target, db.now() - 86400)):
+        raise TraderError("That idea is already saved.")
     check = frame.iloc[:-1] if len(frame) > 1 else frame  # a finished bar, used later to notice share splits
     try:
         base = float(market.candles(BENCHMARK, "1d")[0]["close"].iloc[-1])

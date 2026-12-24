@@ -70,8 +70,8 @@ class AnthropicProvider:
             {"type": "tool_result", "tool_use_id": call.id, "is_error": bad, "content": json.dumps(result, default=str)}
             for call, result, bad in items]}
 
-    def stream(self, model: str, system: str, tools: list[dict], history: list[dict]) -> Iterator[str | Turn]:
-        extra = {}
+    def stream(self, model: str, system: str, tools: list[dict], history: list[dict], must_call: bool = False) -> Iterator[str | Turn]:
+        extra = {}  # must_call is left to the instructions: newer Claude models refuse requests that force a tool
         if model.startswith(self.FALLBACK) and model != "claude-sonnet-5":
             extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         try:
@@ -150,14 +150,15 @@ class GeminiProvider:
             parts.append({"function_response": response})
         return {"role": "user", "parts": parts}
 
-    def stream(self, model, system, tools, history):
+    def stream(self, model, system, tools, history, must_call=False):
         t = self.types
+        force = {"tool_config": t.ToolConfig(function_calling_config=t.FunctionCallingConfig(mode="ANY"))} if must_call else {}
         config = t.GenerateContentConfig(
             system_instruction=system, max_output_tokens=MAX_TOKENS,
             tools=[t.Tool(function_declarations=[
                 t.FunctionDeclaration(name=x["name"], description=x["description"], parameters_json_schema=x["schema"])
                 for x in tools])],
-            automatic_function_calling=t.AutomaticFunctionCallingConfig(disable=True))
+            **force, automatic_function_calling=t.AutomaticFunctionCallingConfig(disable=True))
         contents = [t.Content.model_validate(m) for m in history]
         parts, finish, usage, blocked = [], None, None, False
         chunks = self._guard(lambda: iter(self.client.models.generate_content_stream(

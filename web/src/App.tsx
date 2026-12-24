@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
 import { api } from "./api";
+import { ReviewOrder } from "./panels/Moomoo";
 import { SymbolSearch } from "./panels/SymbolSearch";
 import { attempt, useApp, type View } from "./store";
-import { Icon } from "./ui";
+import { Button, Icon } from "./ui";
 import ChartView from "./views/ChartView";
 import Accounts from "./views/Accounts";
 import News from "./views/News";
@@ -18,11 +19,12 @@ const Logo = () => (
 export default function App() {
   const s = useApp();
   useEffect(() => {
-    attempt(async () => { await Promise.all([s.loadAccounts(), s.loadStrategies(), s.loadAi(), api("indicators").then((catalog) => s.set({ catalog }))]); });
+    attempt(async () => { await Promise.all([s.loadAccounts(), s.loadStrategies(), s.loadAi(), s.loadMoomoo(), api("indicators").then((catalog) => s.set({ catalog }))]); });
     const timer = setInterval(() => !document.hidden && useApp.getState().loadAccounts().catch(() => {}), 15000);
+    const broker = setInterval(() => !document.hidden && useApp.getState().moomoo?.on && useApp.getState().loadMoomoo().catch(() => {}), 20000);
     const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); useApp.getState().set({ searchOpen: true }); } };
     addEventListener("keydown", key);
-    return () => { clearInterval(timer); removeEventListener("keydown", key); };
+    return () => { clearInterval(timer); clearInterval(broker); removeEventListener("keydown", key); };
   }, []);
   return (
     <div className={`shell ${s.navOpen ? "" : "folded"} ${s.safeColors ? "safe" : ""}`}>
@@ -34,12 +36,14 @@ export default function App() {
         <button type="button" aria-label={s.navOpen ? "Fold menu" : "Open menu"} aria-expanded={s.navOpen} onClick={() => s.set({ navOpen: !s.navOpen })}><Icon name="fold" size={20} /><span>{s.navOpen ? "Fold menu" : "Open menu"}</span></button>
       </nav>
       <main>
+        {!!s.moomoo?.waiting && !(s.view === "accounts" && s.accountsTab === "moomoo") && <div className="approval-band"><Icon name="accounts" size={18} /><span>{s.moomoo.waiting === 1 ? "A Moomoo order is" : `${s.moomoo.waiting} Moomoo orders are`} waiting for your approval</span><Button small kind="primary" onClick={() => s.set({ view: "accounts", accountsTab: "moomoo" })}>Review</Button></div>}
         {s.view === "chart" && <ChartView />}
         {s.view === "strategies" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Strategies /></Suspense>}
         {s.view === "news" && <News />}
         {s.view === "accounts" && <Accounts />}
         {s.view === "settings" && <Settings />}
       </main>
+      {s.reviewing !== null && <ReviewOrder id={s.reviewing} />}
       {s.searchOpen && <SymbolSearch />}
       <div className="toasts" role="status" aria-live="polite">{s.toasts.map((t) => <div key={t.id} className={t.bad ? "bad" : ""}><Icon name={t.bad ? "warn" : "check"} size={16} />{t.text}
         <button type="button" aria-label="Dismiss" onClick={() => s.set({ toasts: s.toasts.filter((x) => x.id !== t.id) })}><Icon name="close" size={14} /></button></div>)}</div>

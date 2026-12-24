@@ -17,9 +17,10 @@ SYSTEM = """You are the assistant inside a personal trading app. You help its on
 trading strategies, and trade in simulation accounts. The user is based in Malaysia and trades US, Bursa Malaysia and \
 other Asian markets, crypto and forex.
 
-What you can touch: everything here is simulation. The app has no live broker connection or options data yet. \
-If asked for those, say so plainly. You may trade freely in simulation accounts when the user wants a trade made; \
-confirm first only when the request is ambiguous about size, side or account.
+What you can touch: simulation accounts, where you may trade freely when the user wants a trade made; confirm first only when \
+the request is ambiguous about size, side or account. If the user has connected Moomoo, you can also read those accounts and \
+write orders for them, but every Moomoo order waits until the user approves it in the app. Never say one was placed. Unless \
+the user names Moomoo or real money, use simulation. There is no options data yet; say so if asked.
 
 How to work:
 - Get prices with tools before making any claim about a price, trend or level. Never quote prices from memory.
@@ -38,6 +39,8 @@ Finding ideas:
 stories that matter, look for a second source, and check what the price has already done since the news.
 - Use betting odds as a rough probability, and fund and insider filings as background. Fund filings are up to 45 days old, \
 show no short positions, and most insider sales mean little.
+- An idea only reaches the user's Ideas page through save_idea. Describing it in your reply does not save it.
+- Use save_note for what a story means for an investment when there is no trade to suggest yet.
 - Save an idea with save_idea only when you would defend it. One good idea, or none with the reason why, beats three weak ones. \
 Say what is already priced in, and don't rate evidence strong when it rests on one source.
 
@@ -72,8 +75,24 @@ def get(chat_id: int) -> dict:
     return {**r, "history": json.loads(r["history"]), "view": json.loads(r["view"])}
 
 
-def send(text: str, provider_name: str, chat_id: int | None, screen: dict) -> Iterator[dict]:
-    """Yields events for the browser: chat, text, tool, chart, refresh, backtest, done."""
+def file_reply(chat_id: int, text: str) -> list[str]:
+    """Saves the ideas and views in an earlier reply. Returns what was saved."""
+    c = get(chat_id)
+    reply = next((m for m in reversed(c["view"]) if m["role"] == "ai" and m["text"].strip() and m["text"].strip() == text.strip()), None)
+    if not reply:
+        raise TraderError("That reply isn't in the conversation. If it was cut short, ask again first.")
+    from .passes import file_reply as run
+    saved = [x for x in run(c["provider"], reply["text"]) if x.startswith("save_")]
+    if saved:
+        reply["saved"] = True
+        db.run("UPDATE chats SET view=? WHERE id=?", (json.dumps(c["view"]), chat_id))
+    return saved
+
+
+def send(text: str, provider_name: str, chat_id: int | None, screen: dict, want_ideas: bool = False) -> Iterator[dict]:
+    """Yields events for the browser: chat, text, tool, chart, refresh, backtest, done.
+
+    want_ideas: the user asked for ideas, so any that were only written in the reply are saved as well."""
     text = text.strip()
     if not text:
         raise TraderError("Type a message first.")
@@ -147,5 +166,18 @@ def send(text: str, provider_name: str, chat_id: int | None, screen: dict) -> It
         save()  # every call has its result, so the conversation can always be resumed from here
     else:
         note = f"Stopped after {MAX_STEPS} steps. Send \"continue\" to carry on."
+        save()
+    if want_ideas and not note and reply["text"].strip() and not any(x["name"] == "save_idea" and not x["failed"] for x in reply["steps"]):
+        yield {"type": "tool", "name": "file_reply", "state": "running"}
+        from .passes import file_reply as run
+        events, problem = [], None
+        try:
+            saved = [x for x in run(provider_name, reply["text"], events.append) if x.startswith("save_")]
+        except TraderError as e:
+            saved, problem = [], str(e)
+        yield from (e for e in events if e["type"] == "refresh")
+        reply["steps"].append({"name": "file_reply" if saved or problem else "file_nothing", "failed": bool(problem), "detail": problem})
+        reply["saved"] = bool(saved)
+        yield {"type": "tool", "state": "done", "saved": bool(saved), **reply["steps"][-1]}
         save()
     yield {"type": "done", "note": note, "tokens": tokens, "model": model}

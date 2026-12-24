@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "./api";
-import type { Account, AiProvider, Backtest, CatalogItem, Drawings, Level, Strategy, Study, Trade } from "./types";
+import type { Account, AiProvider, Backtest, CatalogItem, Drawings, Level, MoomooStatus, Strategy, Study, Trade } from "./types";
 
 export type View = "chart" | "news" | "strategies" | "accounts" | "settings";
 export type Mode = "none" | "level" | "trend";
@@ -18,11 +18,12 @@ interface State {
   drawings: Record<string, Drawings>; aiLevels: Record<string, Level[]>;
   shownTrades: { symbol: string; interval: string; name: string; trades: Trade[] } | null;
   accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
-  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: boolean; ordersTurn: number; ideasTurn: number;
+  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: boolean; ordersTurn: number; ideasTurn: number; notesTurn: number;
+  moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo";
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
   set: (p: Partial<State>) => void;
   toast: (text: string, bad?: boolean) => void;
-  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>;
+  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>;
   draw: (symbol: string, d: Drawings) => void;
 }
 const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "symbol", "interval", "studies", "accountId", "drawings"] as const;
@@ -33,7 +34,8 @@ export const useApp = create<State>((set, get) => ({
   symbol: saved("symbol", "DEMO:TREND"), interval: saved("interval", "1d"), mode: "none",
   studies: saved("studies", [{ name: "ema", params: { length: 20, source: "close" } }, { name: "rsi", params: { length: 14, source: "close" } }]),
   drawings: saved("drawings", {}), aiLevels: {}, shownTrades: null,
-  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, ordersTurn: 0, ideasTurn: 0, pendingOrder: null,
+  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, ordersTurn: 0, ideasTurn: 0, notesTurn: 0, pendingOrder: null,
+  moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim",
   set: (p) => {
     set(p);
     for (const k of PERSIST) if (k in p) keep(k, p[k]);
@@ -52,6 +54,7 @@ export const useApp = create<State>((set, get) => ({
   },
   loadStrategies: async () => set({ strategies: await api("strategies") }),
   loadAi: async () => set({ ai: await api("ai") }),
+  loadMoomoo: async () => set({ moomoo: await api("moomoo"), moomooTurn: get().moomooTurn + 1 }),
   draw: (symbol, d) => get().set({ drawings: { ...get().drawings, [symbol]: d } }),
 }));
 

@@ -1,5 +1,6 @@
 """Child process for pyrunner: python -m trader.pyworker <input> <output>"""
 import json
+import os
 import pickle
 import sys
 import traceback
@@ -9,6 +10,24 @@ import numpy as np
 import pandas as pd
 
 from . import indicators
+
+
+def lock_down():
+    """Strategy code only needs numbers in and signals out, so everything that could reach the app, the
+    internet or other programs is refused. A second line of defence behind the user reading the code."""
+    sys.dont_write_bytecode = True
+    blocked = ("socket.", "subprocess.", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "os.startfile", "os.remove",
+               "os.rename", "os.rmdir", "os.chmod", "os.putenv", "shutil.", "sqlite3.", "ctypes.", "winreg.", "webbrowser.", "urllib.", "pty.")
+
+    def check(event, args):
+        writing = event == "open" and (args[1] and any(m in str(args[1]) for m in "wax+")
+                                       or isinstance(args[2], int) and args[2] & (os.O_WRONLY | os.O_RDWR))
+        if (writing and args[0] != TARGET) or event.startswith(blocked):
+            raise PermissionError("Strategy code can't use files, the internet or other programs")
+    sys.addaudithook(check)
+
+
+TARGET = ""
 
 
 class Ta:
@@ -52,8 +71,11 @@ def evaluate(fn, df):
 
 
 def main(source: str, target: str):
+    global TARGET
+    TARGET = target
     try:
         job = pickle.loads(Path(source).read_bytes())
+        lock_down()
         df, scope = job["df"], {"pd": pd, "np": np, "__name__": "strategy"}
         exec(compile(job["code"], "strategy.py", "exec"), scope)
         entry, exit_ = evaluate(scope["signals"], df)
@@ -74,7 +96,8 @@ def main(source: str, target: str):
         line = next((f.lineno for f in reversed(traceback.extract_tb(e.__traceback__)) if f.filename == "strategy.py"),
                     getattr(e, "lineno", None))
         out = {"error": f"Strategy code error{f' on line {line}' if line else ''}: {type(e).__name__}: {e}"}
-    Path(target).write_text(json.dumps(out), "utf-8")
+    with open(target, "w", encoding="utf-8") as f:
+        json.dump(out, f)
 
 
 if __name__ == "__main__":

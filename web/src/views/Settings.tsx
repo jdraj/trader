@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, usePolled } from "../api";
+import { MoomooSetup } from "../panels/Moomoo";
 import { attempt, useApp } from "../store";
 import type { AiProvider } from "../types";
 import { Button, Field, Info, Segmented, Select, Switch, TextInput } from "../ui";
@@ -24,15 +25,15 @@ export default function Settings() {
   const s = useApp();
   return (
     <div className="page narrow"><header className="page-head"><h1>Settings</h1></header>
-      <h2 className="group">AI assistant <Info about="what the AI sees">Your messages, the symbol on screen, and any prices, strategies and simulation accounts the assistant looks up are sent to the provider you choose.</Info></h2>
+      <h2 className="group">AI assistant <Info about="what the AI sees">Your messages, the symbol on screen, and any prices, news, strategies and accounts the assistant looks up, including your Moomoo balances when you ask about them, are sent to the provider you choose.</Info></h2>
       <div className="grid-2">{s.ai.map((p) => <Provider key={p.id} p={p} />)}</div>
       <h2 className="group">Appearance</h2>
       <section className="panel pad rows"><div><span>Theme</span><Segmented label="Theme" value={s.theme} onChange={(theme) => s.set({ theme })} options={[["dark", "Dark"], ["light", "Light"]]} /></div>
         <div><span>Colour-blind friendly prices <Info about="colour-blind friendly prices">Shows gains in blue and losses in orange instead of green and red.</Info></span><Switch label="Colour-blind friendly prices" on={s.safeColors} onChange={(safeColors) => s.set({ safeColors })} /></div></section>
       <h2 className="group">Connections</h2>
       <section className="panel pad rows"><div><span><b>Market data</b><small>Yahoo Finance. Free, for personal use, and sometimes delayed.</small></span><span className="chip filled">On</span></div>
-        <div><span><b>Moomoo</b><small>Real-time quotes and live orders you approve one by one. Not built yet.</small></span><span className="chip">Planned</span></div>
         <div><span><b>News and events</b><small>News, science and forum feeds, Polymarket odds and US filings. Choose sources under Ideas and news.</small></span><span className="chip filled">On</span></div></section>
+      <MoomooSetup />
       <p className="muted">Charts drawn with <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts™.</p>
     </div>
   );

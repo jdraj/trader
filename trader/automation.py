@@ -99,15 +99,16 @@ def tick() -> None:
 
 
 class Worker:
-    """Background thread that fills simulated orders and runs automations."""
+    """Background thread that repeats a few jobs, such as filling simulated orders and running automations."""
 
-    def __init__(self):
+    def __init__(self, *jobs):
+        self._jobs = jobs
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="trader-worker", daemon=True)
 
     def _loop(self):
         while not self._stop.is_set():
-            for job in (paper.tick, tick):
+            for job in self._jobs:
                 try:
                     job()
                 except Exception:
