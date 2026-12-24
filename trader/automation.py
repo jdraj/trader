@@ -4,7 +4,7 @@ import threading
 
 from . import db, indicators, market, paper, strategies
 from .errors import TraderError
-from .strategy import Costs, Strategy, costs_for, distances, quantity, signals
+from .strategy import Costs, Strategy, costs_for, distances, quantity, signals, with_company
 
 log = logging.getLogger("trader.automation")
 EVERY = 15
@@ -19,7 +19,7 @@ def start(strategy_id: int, account_id: int, symbol: str, interval: str) -> dict
     closed = market.closed_bars(frame, interval)
     if closed.empty:
         raise TraderError("There isn't enough price history to start.")
-    signals(spec, closed)  # surface code errors now rather than overnight
+    signals(spec, with_company(spec, closed, info.symbol, interval))  # surface code errors now rather than overnight
     with db.LOCK:
         if db.row("SELECT 1 FROM automations WHERE active=1 AND account_id=? AND symbol=?", (account_id, info.symbol)):
             raise TraderError(f"Another automation already trades {info.symbol} in this account. Stop it first, "
@@ -50,7 +50,7 @@ def step(a: dict) -> None:
     if closed.empty or closed.index[-1].timestamp() <= a["last_bar"]:
         return
     spec = Strategy.model_validate_json(a["spec"])
-    entry, exit_, _ = signals(spec, closed)
+    entry, exit_, _ = signals(spec, with_company(spec, closed, a["symbol"], a["interval"]))
     entry, exit_ = bool(entry.iloc[-1]), bool(exit_.iloc[-1])
     with db.LOCK:
         if not db.row("SELECT 1 FROM automations WHERE id=? AND active=1", (a["id"],)):

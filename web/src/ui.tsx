@@ -2,6 +2,7 @@ import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useRef, us
 
 const PATHS: Record<string, string> = {
   chart: "M4 20V4M4 20h16M8 15v-4M8 8v0M12 16V7M16 13V9M8 11h0M20 11V6",
+  markets: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16", company: "M5 20V5h9v15M14 10h5v10M3 20h18M8 9h3M8 13h3M8 16h3", screener: "M4 6h16l-6 7v6l-4-2v-4Z",
   strategies: "M5 6h9M18 6h1M5 12h1M10 12h9M5 18h7M16 18h3M16 4v4M8 10v4M14 16v4",
   news: "M12 4a5.5 5.5 0 0 0-3 10.1V17h6v-2.9A5.5 5.5 0 0 0 12 4ZM10 20h4",
   accounts: "M4 8a2 2 0 0 1 2-2h12v4M4 8v9a2 2 0 0 0 2 2h14v-9H6a2 2 0 0 1-2-2ZM16.5 14.5h0",

@@ -1,5 +1,4 @@
-import "@fontsource-variable/dm-sans";
-import "@fontsource-variable/manrope";
+import "@fontsource-variable/inter";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";

@@ -16,7 +16,7 @@ function Row({ item, index, onRemove }: { item: Watched; index: number; onRemove
     <li className={symbol === item.symbol ? "on" : ""}>
       <button type="button" className="watch-row" onClick={() => set({ symbol: item.symbol })} title={error ?? item.name}>
         <span className="names"><b>{item.symbol}</b><small>{item.name}</small></span>
-        {q ? <><Sparkline values={q.spark} up={(q.spark.at(-1) ?? 0) >= q.spark[0]} /><span className="nums"><b>{price(q.price)}</b><small className={tone(q.change_percent)}>{signedPercent(q.change_percent)}</small></span></> : <small className="muted">{error ? "No data" : ""}</small>}
+        {q ? <><Sparkline values={q.spark} up={(q.change_percent ?? 0) >= 0} /><span className="nums"><b>{price(q.price)}</b><small className={tone(q.change_percent)}>{signedPercent(q.change_percent)}</small></span></> : <small className="muted">{error ? "No data" : ""}</small>}
       </button>
       <button type="button" className="remove" aria-label={`Remove ${item.symbol} from watchlist`} onClick={onRemove}><Icon name="close" size={12} /></button>
     </li>

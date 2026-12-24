@@ -21,7 +21,7 @@ export interface Order {
   reason: string | null; source: string; created: number; filled_at: number | null; fill_price: number | null;
   fees: number | null; realized: number | null;
 }
-export interface Operand { kind: "price" | "number" | "indicator"; field?: string | null; value?: number | null; name?: string | null; params?: Params; output?: string | null; bars_ago?: number }
+export interface Operand { kind: "price" | "number" | "indicator" | "company"; field?: string | null; value?: number | null; name?: string | null; params?: Params; output?: string | null; bars_ago?: number }
 export interface Condition { left: Operand; op: string; right: Operand }
 export interface Group { match: "all" | "any"; conditions: Condition[] }
 export interface Spec {
@@ -73,3 +73,24 @@ export interface LiveTicket {
   stop_loss: number | null; reason: string | null; source: string; created: number; status: "waiting" | "sending" | "sent" | "filled" | "cancelled" | "failed" | "unclear" | "dismissed" | "expired"; message: string | null;
   filled: number; fill_price: number | null; stop_state: "waiting" | "sending" | "placed" | "failed" | "unclear" | null; stop_message: string | null;
 }
+export interface WorldItem { symbol: string; name: string; at: [number, number] | null; price: number; change: number; change_percent: number; day: string; spark: number[] }
+export interface World { updated: number; groups: { name: string; items: WorldItem[] }[] }
+export interface MapShare { symbol: string; name: string; sector: string; size: number; change_1d: number | null; change_1w: number | null; change_1m: number | null; change_3m: number | null; change_6m: number | null; change_1y: number | null; above_200_day: number | null; pe: number | null; revenue_growth: number | null; net_margin: number | null }
+export interface MarketMap { day: string; size: string; currency: string; shares: MapShare[]; sectors: ({ sector: string; shares: number; rising: number; pe: number | null } & Record<string, number | string | null>)[] }
+export interface Economy {
+  series: { country: string; name: string; unit: string; points: [string, number][] }[]; yields: { day: string; us_3m: number | null; us_2y: number | null; us_10y: number | null }[];
+  futures: { name: string; symbol: string | null; day: string; net_percent: number; crowding: number }[];
+}
+export interface Figure { name: string; label: string; unit: string; about: string }
+export interface Period { end: string; revenue: number | null; net_income: number | null; free_cash: number | null }
+export interface Company {
+  symbol: string; name: string; sector: string | null; industry: string | null; about: string | null; shariah: boolean | null; source: "sec" | "yahoo"; currency: string; price: number | null; price_day: string | null; to: string;
+  ratios: Record<string, number | null>; sector_range: Record<string, number[]>; years: Period[]; quarters: Period[]; balance: { end: string; cash: number | null; long_term_debt: number | null; equity: number | null }[];
+  margins: { end: string; net: number | null; operating: number | null }[]; value: { day: string; pe: number }[]; reports: { day: string; kind: string }[]; next_report: { day: string; estimate: boolean } | null;
+  peers: { symbol: string; name: string; market_value: number; pe: number | null; revenue_growth: number | null; net_margin: number | null; return_on_equity: number | null; debt_to_equity: number | null; change_1y: number | null }[];
+}
+export interface ScreenField extends Figure { group: string }
+export interface ScreenOptions { ready: boolean; markets: { name: string; sectors: string[]; day: string }[]; fields: ScreenField[] }
+export interface ScreenRule { field: string; side: "min" | "max"; value: number | null }
+export interface Screen { market: string; sector: string; shariah: boolean; all_shares: boolean; rules: ScreenRule[] }
+export interface ScreenRow { symbol: string; name: string; sector: string | null; [field: string]: number | string | null }

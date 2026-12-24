@@ -85,6 +85,17 @@ class YahooProvider:
             delay_note="Free data. US prices are usually near real time; other exchanges can lag 15 minutes or more.",
         )
 
+    def unadjusted(self, symbol):
+        import yfinance as yf
+
+        try:
+            raw = yf.Ticker(symbol).history(period="max", interval="1d", auto_adjust=False, actions=True, timeout=20)
+        except Exception as e:
+            raise TraderError(f"Yahoo Finance didn't return data for {symbol}: {e}") from e
+        if raw is None or raw.empty:
+            raise TraderError(f"No daily prices for {symbol}.")
+        return raw.rename(columns={"Close": "close", "Stock Splits": "split"})[["close", "split"]].dropna()
+
     def search(self, query):
         import yfinance as yf
 
@@ -186,6 +197,22 @@ def candles(symbol: str, interval: str) -> tuple[pd.DataFrame, Instrument]:
         result = provider_for(symbol).candles(symbol, interval)
         _cache[key] = (time.time(), result)
         return result
+
+
+_raw: dict[str, tuple[float, pd.DataFrame]] = {}
+
+
+def unadjusted(symbol: str) -> pd.DataFrame:
+    """Daily closing prices adjusted for splits but not for dividends, and the splits. For working out what a company was valued at."""
+    symbol = clean_symbol(symbol)
+    hit = _raw.get(symbol)
+    if hit and time.time() - hit[0] < 1800:
+        return hit[1]
+    frame = _yahoo.unadjusted(symbol)
+    if len(_raw) > 100:
+        _raw.clear()
+    _raw[symbol] = (time.time(), frame)
+    return frame
 
 
 def closed_bars(frame: pd.DataFrame, interval: str, at: float | None = None) -> pd.DataFrame:

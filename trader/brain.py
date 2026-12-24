@@ -45,6 +45,11 @@ def ready() -> bool:
     return bool(_read("manifest.json").get("tables"))
 
 
+def version() -> float | None:
+    """Changes whenever new data arrives."""
+    return _read("manifest.json").get("last_run", {}).get("time")
+
+
 def status() -> dict:
     m = _read("manifest.json")
     return {"connected": bool(keys.get(KEY)), "stored_in": keys.where(KEY), "repo": REPO, "ready": bool(m.get("tables")), "checking": _sync.locked(),

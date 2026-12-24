@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import automation, backtest, baskets, brain, broker, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, strategies
+from . import automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, research, strategies, world
 from .ai import chat, passes
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -595,6 +595,59 @@ def brain_disconnect():
 @app.post("/api/brain/refresh")
 def brain_refresh():
     return brain.refresh()
+
+
+# ---- Research ----
+
+@app.get("/api/company")
+def company_page(symbol: str):
+    return company.overview(symbol)
+
+
+@app.get("/api/company/figures")
+def company_figures():
+    return [{"name": k, "label": label, "unit": unit, "about": about} for k, (label, unit, about) in company.RATIOS.items()]
+
+
+@app.get("/api/screen")
+def screen_options():
+    return research.options()
+
+
+class ScreenRule(BaseModel):
+    field: str
+    side: Literal["min", "max"]
+    value: float = Field(allow_inf_nan=False)
+
+
+class ScreenBody(BaseModel):
+    market: str
+    sector: str | None = None
+    shariah: bool = False
+    all_shares: bool = False
+    rules: list[ScreenRule] = Field(default_factory=list, max_length=15)
+    sort: str = "market_value"
+    descending: bool = True
+
+
+@app.post("/api/screen")
+def run_screen(b: ScreenBody):
+    return research.screen(b.market, [(r.field, r.side, r.value) for r in b.rules], b.sector, b.shariah, b.all_shares, b.sort, b.descending)
+
+
+@app.get("/api/world")
+def world_markets():
+    return world.overview()
+
+
+@app.get("/api/market")
+def market_map(market: str = "US"):
+    return research.market_map(market)
+
+
+@app.get("/api/economy")
+def economy():
+    return research.economy()
 
 
 @app.get("/api/chats")

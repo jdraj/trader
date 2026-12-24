@@ -37,7 +37,13 @@ works without a key.
 
 - **Charts** with indicators, drawing tools, and stop loss and take profit lines you can drag.
 - **Watchlist** you fill by searching, or from ready-made lists such as Forex, Crypto and Bursa Malaysia.
+- **Markets** with a world map of indices, commodities, currencies, bond yields and coins, maps of the S&P 500 and Bursa Malaysia by
+  sector, and the Malaysian and US economy.
+- **Company** pages with revenue, profit, cash, debt, margins and valuation as charts, next to the sector and similar companies.
+- **Screener** that finds shares by your own rules, such as low debt and rising profit, or Shariah-compliant shares in a strong trend.
 - **Strategies** built from menus, written in Python, or described to the assistant.
+- **Company figures in strategies**, such as buying when price to earnings falls below 20. A backtest only sees figures from the day after
+  they were published. This works for US companies in the S&P 500.
 - **Backtests** with fees and slippage, compared with buying and holding, and with the most recent 30% reported separately
   as unseen data.
 - **Simulation accounts** with market, limit and stop orders. A strategy can trade one by itself while the app is open.
@@ -52,6 +58,14 @@ works without a key.
 
 Symbols follow Yahoo Finance: `AAPL`, `1155.KL` (Bursa Malaysia), `0700.HK`, `D05.SI`, `BTC-USD`, `MYR=X`. Symbols starting
 with `DEMO:` are made-up prices for trying things out offline.
+
+## Good to know about company figures
+
+- The market maps, the economy, the screener and company figures in strategies need the Brain, which you connect in Settings.
+- US figures come from companies' own filings. For other shares, the Company page shows Yahoo's figures. Those can't be used in backtests,
+  because Yahoo doesn't say when each one was published.
+- The Brain follows today's S&P 500, so companies that failed or left are missing. Picking a share because it did well and then testing on
+  it makes results look better than they would have been.
 
 ## Connect Moomoo
 

@@ -9,6 +9,9 @@ export const signedPercent = (v: number | null | undefined, digits = 2) => (v ==
 export const decimals = (p: number) => (Math.abs(p) >= 20 ? 2 : Math.abs(p) >= 1 ? 3 : Math.abs(p) >= 0.01 ? 5 : 8);
 export const price = (p: number | null | undefined) =>
   p == null ? "" : minus(p.toLocaleString("en-US", { minimumFractionDigits: Math.min(2, decimals(p)), maximumFractionDigits: decimals(p) }));
+/** A change in price, with as many decimals as the price itself. */
+export const change = (v: number, p: number) => (v > 0 ? "+" : "") + minus(v.toFixed(Math.max(2, Math.min(decimals(p), 4))));
+export const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 export const qty = (q: number) => minus(q.toLocaleString("en-US", { maximumFractionDigits: 6 }));
 export function compact(v: number) {
   return minus(Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v));
