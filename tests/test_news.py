@@ -85,8 +85,8 @@ def test_odds():
 
 def table(*rows):
     return ('<informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">' + "".join(
-        f"<infoTable><nameOfIssuer>{n}</nameOfIssuer><cusip>{c}</cusip><value>{v}</value><shrsOrPrnAmt><sshPrnamt>{s}</sshPrnamt></shrsOrPrnAmt>"
-        + (f"<putCall>{o}</putCall>" if o else "") + "</infoTable>" for n, c, v, s, o in rows) + "</informationTable>").encode()
+        f"<infoTable><nameOfIssuer>{n}</nameOfIssuer><titleOfClass>{k[0] if k else 'COM'}</titleOfClass><cusip>{c}</cusip><value>{v}</value><shrsOrPrnAmt><sshPrnamt>{s}</sshPrnamt></shrsOrPrnAmt>"
+        + (f"<putCall>{o}</putCall>" if o else "") + "</infoTable>" for n, c, v, s, o, *k in rows) + "</informationTable>").encode()
 
 
 def test_fund_moves(monkeypatch):
@@ -114,10 +114,22 @@ def test_fund_moves(monkeypatch):
     assert r["period"] == "2024-03-31" and r["positions"] == 4
 
 
+def test_holdings_reported_in_thousands():
+    held = filings.parse_holdings(table(("A", "1", 15, 100, ""), ("B", "2", 200, 1000, ""), ("PENNY", "3", 900, 100, "")))
+    assert [h["value"] for h in held.values()] == [15_000, 200_000, 900_000]
+
+
+def test_entries_from_one_issuer_can_be_told_apart():
+    held = filings.parse_holdings(table(("ISHARES TR", "1", 500, 5, "", "GOLD ETF"), ("ISHARES TR", "2", 400, 4, "", "CHINA ETF"), ("X", "3", 100, 1, "")))
+    assert [t["name"] for t in filings.compare(held, held)["top"]] == ["Ishares Tr (GOLD ETF)", "Ishares Tr (CHINA ETF)", "X"]
+
+
 def test_insider_report_keeps_only_real_trades():
     t = lambda code, n: f"<nonDerivativeTransaction><transactionDate><value>2024-03-01</value></transactionDate><transactionCoding><transactionCode>{code}</transactionCode></transactionCoding><transactionAmounts><transactionShares><value>{n}</value></transactionShares><transactionPricePerShare><value>10</value></transactionPricePerShare></transactionAmounts></nonDerivativeTransaction>"
-    x = f"<ownershipDocument><aff10b5One>1</aff10b5One><reportingOwner><reportingOwnerId><rptOwnerName>DOE JANE</rptOwnerName></reportingOwnerId><reportingOwnerRelationship><isOfficer>1</isOfficer><officerTitle>CFO</officerTitle></reportingOwnerRelationship></reportingOwner><nonDerivativeTable>{t('S', 5)}{t('F', 7)}{t('P', 2)}</nonDerivativeTable></ownershipDocument>"
-    got = filings.parse_insider(x.encode())
+    x = f"<ownershipDocument><issuer><issuerCik>0000000123</issuerCik></issuer><aff10b5One>1</aff10b5One><reportingOwner><reportingOwnerId><rptOwnerName>DOE JANE</rptOwnerName></reportingOwnerId><reportingOwnerRelationship><isOfficer>1</isOfficer><officerTitle>CFO</officerTitle></reportingOwnerRelationship></reportingOwner><nonDerivativeTable>{t('S', 5)}{t('F', 7)}{t('P', 2)}</nonDerivativeTable></ownershipDocument>"
+    got = filings.parse_insider(x.encode(), "123")
+    assert filings.parse_insider(x.encode(), "999") is None  # this company trading another's shares
+    assert filings.parse_insider(x.replace("CFO", "See Remarks").encode(), "123")[0]["role"] == "Executive"
     assert [(g["side"], g["value"], g["role"], g["planned"]) for g in got] == [("sell", 50, "CFO", True), ("buy", 20, "CFO", True)]
 
 

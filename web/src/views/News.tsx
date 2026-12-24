@@ -146,7 +146,7 @@ function FundView({ id }: { id: string }) {
     <section className="panel"><h3 className="pad-title">Biggest changes</h3><Table<FundMove & { n: number }> label="Biggest changes" rows={f.moves.map((m, n) => ({ ...m, n }))} id={(m) => m.n} empty="No changes this quarter." columns={[
       { key: "name", title: "Company", cell: name, sort: (m) => m.name }, { key: "action", title: "Change", cell: (m) => ACTION[m.action], sort: (m) => m.action },
       { key: "traded", title: "Traded, estimated", sort: (m) => m.traded, cell: (m) => <div className="diverge"><span><i className={m.traded > 0 ? "up" : "down"} style={{ width: `${(50 * Math.abs(m.traded)) / most}%`, [m.traded > 0 ? "left" : "right"]: "50%" }} /></span><b>{m.traded > 0 ? "+" : ""}{compact(m.traded)}</b></div> },
-      { key: "change", title: "Shares", num: true, sort: (m) => m.change ?? 1e9, cell: (m) => (m.change === null ? "New" : signedPercent(m.change, 0)) }, { key: "weight", title: "Of portfolio", num: true, sort: (m) => m.weight, cell: (m) => percent(m.weight, 1) }]} /></section>
+      { key: "change", title: "Shares", num: true, sort: (m) => m.change ?? 1e9, cell: (m) => (m.change === null ? "New" : signedPercent(m.change, m.action === "reduced" && m.change < -99 ? 1 : 0)) }, { key: "weight", title: "Of portfolio", num: true, sort: (m) => m.weight, cell: (m) => percent(m.weight, 1) }]} /></section>
     <section className="panel pad"><h3>Largest holdings</h3><ul className="weights">{f.top.map((t, n) => <li key={n}><span>{name(t)}</span><div className="meter"><span style={{ width: `${(100 * t.weight) / heavy}%` }} /></div><b>{percent(t.weight, 1)}</b></li>)}</ul></section></>;
 }
 function InsiderView({ symbol }: { symbol: string }) {
