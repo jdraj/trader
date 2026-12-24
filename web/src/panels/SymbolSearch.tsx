@@ -13,7 +13,7 @@ export function SymbolSearch() {
   useEffect(() => { attempt(async () => setBaskets(await api<Basket[]>("baskets"))); }, []);
   const waiting = useRef(false); // Enter was pressed before these results arrived
   const close = () => set({ searchOpen: false });
-  const pick = (symbol: string) => { set({ symbol, view: view === "strategies" ? view : "chart", searchOpen: false }); };
+  const pick = (symbol: string) => { set({ symbol, view: view === "strategies" || view === "company" ? view : "chart", searchOpen: false }); };
   const listed = (symbol: string) => !!watch?.some((w) => w.symbol === symbol);
   /** Adds it and stays open, so several can be added in a row. A symbol typed by hand has to have prices. */
   const add = (h: Hit | undefined) => attempt(async () => {

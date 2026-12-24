@@ -28,13 +28,15 @@ const starter = (kind: "rules" | "python"): Spec => ({
 const PRICES = ["open", "high", "low", "close", "volume"], cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 function OperandInput({ value, onChange, catalog, label }: { value: Operand; onChange: (o: Operand) => void; catalog: CatalogItem[]; label: string }) {
-  const pick = value.kind === "number" ? "number" : value.kind === "price" ? `price:${value.field}` : `ind:${value.name}:${value.output}`;
+  const figures = useApp((s) => s.figures);
+  const pick = value.kind === "number" ? "number" : value.kind === "price" ? `price:${value.field}` : value.kind === "company" ? `company:${value.name}` : `ind:${value.name}:${value.output}`;
   const options: [string, string][] = [["number", "A number"], ...PRICES.map((p): [string, string] => [`price:${p}`, cap(p) + (p === "volume" ? "" : " price")]),
-    ...catalog.flatMap((c) => c.outputs.map((o): [string, string] => [`ind:${c.name}:${o}`, c.outputs.length > 1 ? `${c.label}, ${o}` : c.label]))];
+    ...catalog.flatMap((c) => c.outputs.map((o): [string, string] => [`ind:${c.name}:${o}`, c.outputs.length > 1 ? `${c.label}, ${o}` : c.label])), ...figures.map((f): [string, string] => [`company:${f.name}`, `${f.label}, US companies`])];
   const change = (v: string) => {
     const [kind, name, output] = v.split(":");
     if (kind === "number") onChange({ kind: "number", value: 50 });
     else if (kind === "price") onChange({ kind: "price", field: name, bars_ago: 0 });
+    else if (kind === "company") onChange({ kind: "company", name, bars_ago: 0 });
     else onChange({ kind: "indicator", name, output, params: value.name === name ? value.params : { ...catalog.find((c) => c.name === name)!.params }, bars_ago: 0 });
   };
   return <div className="operand"><Select wide label={label} value={pick} onChange={change} options={options} />

@@ -1,10 +1,10 @@
-import { AreaSeries, LineSeries, LineStyle, createChart, type UTCTimestamp } from "lightweight-charts";
+import { AreaSeries, LineSeries, LineStyle, LineType, createChart, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chartDate, compact, money, percent, signedMoney, signedPercent } from "../format";
 import type { Point, Trade } from "../types";
 import { chartOptions, palette } from "./theme";
 
-export interface Line { name: string; color: string; points: Point[]; area?: boolean; dashed?: boolean }
+export interface Line { name: string; color: string; points: Point[]; area?: boolean; dashed?: boolean; step?: boolean }
 /** Lines over time with a crosshair readout. `split` marks where the unseen period starts. */
 export function TimeChart({ lines, theme, height = 240, format, split, label, intraday }: { lines: Line[]; theme: string; height?: number; format: (v: number) => string; split?: number | null; label: string; intraday?: boolean }) {
   const box = useRef<HTMLDivElement>(null), fmt = useRef(format);
@@ -19,7 +19,7 @@ export function TimeChart({ lines, theme, height = 240, format, split, label, in
       const common = { priceLineVisible: false, lastValueVisible: false, lineWidth: 2 as const };
       const s = l.area
         ? api.addSeries(AreaSeries, { ...common, lineColor: l.color, topColor: l.color + "30", bottomColor: l.color + "08", invertFilledArea: l.points.every((x) => x.value <= 0) })
-        : api.addSeries(LineSeries, { ...common, color: l.color, lineStyle: l.dashed ? LineStyle.Dashed : LineStyle.Solid });
+        : api.addSeries(LineSeries, { ...common, color: l.color, lineStyle: l.dashed ? LineStyle.Dashed : LineStyle.Solid, lineType: l.step ? LineType.WithSteps : LineType.Simple });
       const seen = new Map(l.points.map((x) => [Math.floor(x.time), x.value]));
       s.setData([...seen].map(([time, value]) => ({ time: time as UTCTimestamp, value })));
       return s;

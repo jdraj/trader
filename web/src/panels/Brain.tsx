@@ -1,11 +1,20 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, usePolled } from "../api";
 import { when } from "../format";
-import { attempt } from "../store";
+import { attempt, useApp } from "../store";
 import type { BrainStatus } from "../types";
 import { Button, Confirm, Field, Info, Note, TextInput } from "../ui";
 
 const CREATE = "https://github.com/settings/personal-access-tokens/new?name=Trader%20Brain&description=Lets%20Trader%20read%20its%20market%20data&contents=read&expires_in=366";
+
+/** Shows its content once the Brain has data here, and otherwise says how to get it. */
+export function NeedsBrain({ what, children }: { what: string; children: ReactNode }) {
+  const { data: b } = usePolled<BrainStatus>(() => api("brain"), "brain", 5000);
+  if (!b) return <div className="loading"><span className="spinner" /></div>;
+  if (b.ready) return children;
+  return <div className="panel empty tall"><h3>{b.connected ? "Getting the data" : "Connect the Brain first"}</h3><p>{b.connected ? b.message ?? "Downloading about 60 MB. This page opens when it's done." : `${what} uses the Brain, your own nightly collection of prices, company accounts and economic figures.`}</p>
+    <Button kind={b.connected ? "soft" : "primary"} onClick={() => useApp.getState().set({ view: "settings" })}>Open Settings</Button></div>;
+}
 
 export function BrainSetup() {
   const [key, setKey] = useState(""), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false);

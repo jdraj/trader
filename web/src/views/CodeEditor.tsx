@@ -12,7 +12,7 @@ const look = EditorView.theme({
   ".cm-tooltip": { backgroundColor: "var(--panel)", color: "var(--ink)", border: "1px solid var(--line)" },
 });
 const colors = HighlightStyle.define([
-  { tag: [t.keyword, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--sand-ink)" }, { tag: [t.string, t.special(t.string)], color: "var(--code-string)" },
+  { tag: [t.keyword, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--accent-ink)" }, { tag: [t.string, t.special(t.string)], color: "var(--code-string)" },
   { tag: [t.number, t.bool, t.null], color: "var(--code-number)" }, { tag: t.comment, color: "var(--muted)", fontStyle: "italic" }, { tag: [t.function(t.variableName), t.definition(t.function(t.variableName))], color: "var(--code-name)" }]);
 
 export function CodeEditor({ value, onChange }: { value: string; onChange: (v: string) => void }) {

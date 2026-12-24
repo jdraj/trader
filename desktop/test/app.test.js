@@ -58,6 +58,15 @@ async function main() {
   await page.getByRole("complementary", { name: "Watchlist" }).getByText("DEMO:CHOP").waitFor();
   await shot(page, "add");
   await page.getByRole("button", { name: "Close" }).click();
+  const menu = page.getByRole("navigation").first();
+  for (const [name, seen] of [["Markets", page.getByRole("tab", { name: "Overview" })], ["Screener", page.getByRole("heading", { name: "Connect the Brain first" })], ["Company", page.getByRole("main")]]) {
+    await menu.getByRole("button", { name, exact: true }).click();
+    await seen.first().waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, name.toLowerCase());
+  }
+  await menu.getByRole("button", { name: "Chart", exact: true }).click();
+  await page.locator("canvas").first().waitFor();
   // Needs Yahoo, which can be down, so it is only reported.
   const live = await call(page, "GET", "search?q=maybank"), prices = await call(page, "POST", "chart", { symbol: "1155.KL", interval: "1d" });
   console.log(`    live search: ${live.data[0]?.symbol ?? JSON.stringify(live.data)}, live prices: ${prices.data.close?.at(-1) ?? JSON.stringify(prices.data)}`);

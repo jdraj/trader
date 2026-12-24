@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { api } from "./api";
-import type { Account, AiProvider, Backtest, CatalogItem, Drawings, Level, MoomooStatus, Strategy, Study, Trade } from "./types";
+import type { Account, AiProvider, Backtest, CatalogItem, Drawings, Figure, Level, MoomooStatus, Screen, Strategy, Study, Trade } from "./types";
 
-export type View = "chart" | "news" | "strategies" | "accounts" | "settings";
+export type View = "markets" | "company" | "screener" | "chart" | "news" | "strategies" | "accounts" | "settings";
 export type Mode = "none" | "level" | "trend";
 export const INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "Day"], ["1wk", "Week"]] as const;
 
@@ -21,6 +21,7 @@ interface State {
   accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
   backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: false | "open" | "add"; watch: Watched[] | null; ordersTurn: number; ideasTurn: number; notesTurn: number;
   moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo";
+  marketTab: "world" | "us" | "bursa" | "economy"; screen: Screen; figures: Figure[];
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
   set: (p: Partial<State>) => void;
   toast: (text: string, bad?: boolean) => void;
@@ -28,15 +29,17 @@ interface State {
   addWatch: (w: Watched) => Promise<void>; addAll: (items: Watched[]) => Promise<void>; removeWatch: (symbol: string) => Promise<void>;
   draw: (symbol: string, d: Drawings) => void;
 }
-const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "symbol", "interval", "studies", "accountId", "drawings"] as const;
+const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "symbol", "interval", "studies", "accountId", "drawings", "marketTab", "screen"] as const;
 
 export const useApp = create<State>((set, get) => ({
   view: saved("view", "chart"), theme: (localStorage.getItem("theme") as "dark") || "dark", safeColors: saved("safeColors", false),
-  navOpen: saved("navOpen", false), watchOpen: saved("watchOpen", true), side: saved("side", "assistant"), sideOpen: saved("sideOpen", true),
+  navOpen: saved("navOpen", true), watchOpen: saved("watchOpen", true), side: saved("side", "assistant"), sideOpen: saved("sideOpen", true),
   symbol: saved("symbol", "DEMO:TREND"), interval: saved("interval", "1d"), mode: "none",
   studies: saved("studies", [{ name: "ema", params: { length: 20, source: "close" } }, { name: "rsi", params: { length: 14, source: "close" } }]),
   drawings: saved("drawings", {}), aiLevels: {}, shownTrades: null,
   accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, watch: null, ordersTurn: 0, ideasTurn: 0, notesTurn: 0, pendingOrder: null,
+  marketTab: saved("marketTab", "world"), figures: [],
+  screen: saved("screen", { market: "US", sector: "", shariah: false, all_shares: false, rules: [{ field: "revenue_growth", side: "min", value: 10 }, { field: "net_margin", side: "min", value: 10 }, { field: "pe", side: "max", value: 25 }] }),
   moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim",
   set: (p) => {
     set(p);

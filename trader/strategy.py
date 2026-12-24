@@ -5,7 +5,7 @@ from typing import Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import indicators
+from . import company, indicators
 from .errors import TraderError
 
 
@@ -14,11 +14,12 @@ class Strict(BaseModel):
 
 
 class Operand(Strict):
-    """A price field, a fixed number, or an indicator output."""
-    kind: Literal["price", "number", "indicator"]
+    """A price field, a fixed number, an indicator output, or a company figure."""
+    kind: Literal["price", "number", "indicator", "company"]
     field: Literal["open", "high", "low", "close", "volume"] | None = Field(None, description="For kind=price")
     value: float | None = Field(None, description="For kind=number")
-    name: str | None = Field(None, description="For kind=indicator: " + ", ".join(indicators.CATALOG))
+    name: str | None = Field(None, description="For kind=indicator: " + ", ".join(indicators.CATALOG)
+                             + ". For kind=company, US S&P 500 companies only: " + ", ".join(company.RATIOS))
     params: dict[str, int | float | str] = Field(default_factory=dict, description="Indicator settings, e.g. {\"length\": 14}")
     output: str | None = Field(None, description="Indicator output when it has several, e.g. signal, upper, k")
     bars_ago: int = Field(0, ge=0, le=500)
@@ -29,6 +30,8 @@ class Operand(Strict):
             raise ValueError("a price needs a field such as close")
         if self.kind == "number" and self.value is None:
             raise ValueError("a number needs a value")
+        if self.kind == "company" and self.name not in company.RATIOS:
+            raise ValueError(f"company figures are {', '.join(company.RATIOS)}")
         if self.kind == "indicator":
             try:
                 self.params = indicators.clean_params(self.name or "", self.params)
@@ -43,7 +46,10 @@ class Operand(Strict):
     def series(self, df: pd.DataFrame) -> pd.Series:
         if self.kind == "number":
             return pd.Series(float(self.value), index=df.index)
-        s = df[self.field] if self.kind == "price" else indicators.compute(df, self.name, self.params)[self.output]
+        if self.kind == "company":
+            s = df[company.PREFIX + self.name]
+        else:
+            s = df[self.field] if self.kind == "price" else indicators.compute(df, self.name, self.params)[self.output]
         return s.shift(self.bars_ago) if self.bars_ago else s
 
 
@@ -113,6 +119,16 @@ class Strategy(Strict):
         if self.target and self.target.type == "risk_multiple" and not self.stop:
             raise ValueError("a risk-multiple target needs a stop loss")
         return self
+
+
+def with_company(strategy: Strategy, df: pd.DataFrame, symbol: str, interval: str) -> pd.DataFrame:
+    """Adds the company figures a strategy uses, if any, so that signals() can read them."""
+    if strategy.kind == "python":
+        fields = [f for f in company.RATIOS if company.PREFIX + f in strategy.code]
+    else:
+        sides = [o for g in (strategy.entry, strategy.exit) for c in g.conditions for o in (c.left, c.right)]
+        fields = sorted({o.name for o in sides if o.kind == "company"})
+    return company.attach(df, symbol, interval, fields) if fields else df
 
 
 def signals(strategy: Strategy, df: pd.DataFrame) -> tuple[pd.Series, pd.Series, list[str]]:

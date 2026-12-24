@@ -11,9 +11,9 @@ import math
 import numpy as np
 import pandas as pd
 
-from . import indicators, market
+from . import company, indicators, market
 from .errors import TraderError
-from .strategy import Costs, Strategy, distances, quantity, signals
+from .strategy import Costs, Strategy, distances, quantity, signals, with_company
 
 MIN_BARS = 60
 
@@ -110,10 +110,15 @@ def run(strategy: Strategy, symbol: str, interval: str, cash: float = 10_000, co
     frame, info = market.candles(symbol, interval)
     from .strategy import costs_for, default_costs
     costs = costs or costs_for(info.symbol, default_costs(info.currency))
-    full = market.closed_bars(frame, interval)
+    full = with_company(strategy, market.closed_bars(frame, interval), info.symbol, interval)
+    first = company.first_day(full)
     # Signals see all history, so indicators are warmed up before the chosen start date.
     entry, exit_, warnings = signals(strategy, full)
     df = market.slice_period(full, start, end)
+    if first is not None and len(df) and df.index[0] < first:
+        # Years without figures would only add idle time next to buying and holding.
+        df = df[df.index >= first]
+        warnings.append(f"Tested from {first:%d %B %Y}, because the company figures these rules use start then.")
     if len(df) < MIN_BARS:
         raise TraderError(f"Only {len(df)} bars in that period. Choose a longer period or a smaller bar size.")
     equity, trades = simulate(df, entry.reindex(df.index), exit_.reindex(df.index), strategy, cash, costs, info.lot)

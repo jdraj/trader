@@ -58,7 +58,7 @@ async function quit() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 420, minHeight: 600, backgroundColor: "#0c1511", title: "Trader", autoHideMenuBar: true,
+    width: 1440, height: 900, minWidth: 420, minHeight: 600, backgroundColor: "#050608", title: "Trader", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.removeMenu();

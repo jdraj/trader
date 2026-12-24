@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import automation, backtest, brain, broker, filings, ideas, indicators, market, news, notes, odds, paper, strategies
+from .. import automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, paper, strategies
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -61,7 +61,8 @@ class SavePythonStrategy(Strict):
     """Save a strategy written in Python. The user must read and approve the code before it can run.
 
     The code defines signals(df, ta) and returns two boolean Series: entry, exit. df has open, high, low, close and
-    volume, indexed by time. ta offers the indicators, e.g. ta.rsi(df, 14), ta.macd(df)["signal"], ta.crosses_above(a, b).
+    volume, indexed by time. For US S&P 500 companies it also has company figures as they were known on
+    each day, if the code names them: df["company_pe"], df["company_revenue_growth"] and so on, with the same names as in rules. ta offers the indicators, e.g. ta.rsi(df, 14), ta.macd(df)["signal"], ta.crosses_above(a, b).
     pd and np are available. Never use later bars: no shift(-1), no whole-series max or mean."""
     name: str
     strategy_id: int | None = None
@@ -211,6 +212,12 @@ class ProposeOrder(Strict):
     reason: str = Field(max_length=400, description="Why, and what would prove it wrong")
 
 
+class GetCompany(Strict):
+    """Read a company's accounts: revenue, profit, cash, debt, margins, valuation against its sector and its own past, similar companies and the next results date.
+    Works for any listed company. Use it before judging whether a share is cheap, growing or in debt."""
+    symbol: str
+
+
 class ListIdeas(Strict):
     """List saved ideas with how each has done and the overall record."""
 
@@ -351,6 +358,7 @@ TOOLS = {
     "list_notes": (ListNotes, list_notes),
     "get_moomoo_accounts": (GetMoomoo, lambda a, e: [broker.account(x["id"]) for x in broker.status()["accounts"]] or _no_moomoo()),
     "propose_moomoo_order": (ProposeOrder, propose_order),
+    "get_company": (GetCompany, lambda a, e: company.summary(a.symbol)),
     "list_ideas": (ListIdeas, lambda a, e: ideas.listing()),
     "get_market_brief": (GetMarketBrief, lambda a, e: brain.brief()),
     "list_brain_tables": (ListBrainTables, lambda a, e: brain.tables()),
