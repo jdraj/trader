@@ -13,7 +13,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: write
     env:
@@ -37,13 +37,15 @@ jobs:
             web/package-lock.json
             desktop/package-lock.json
       - name: Test the server
+        timeout-minutes: 6
         run: |
           pip install --quiet -r requirements.txt pytest
-          python -m pytest -q
+          python -u -m pytest -v
       - name: Build the page
         working-directory: web
         run: npm ci && npm run build
       - name: Test the desktop parts
+        timeout-minutes: 5
         working-directory: desktop
         run: npm ci && npm test
       - name: Bundle Python and the server
@@ -55,6 +57,7 @@ jobs:
           npm version "1.0.${{ github.run_number }}" --no-git-tag-version
           npm run dist
       - name: Install it and use it
+        timeout-minutes: 8
         working-directory: desktop
         shell: pwsh
         run: |
@@ -65,6 +68,7 @@ jobs:
           "TRADER_EXE=$env:TRADER_EXE" >> $env:GITHUB_ENV
           npm run test:app
       - name: Update it to a newer version
+        timeout-minutes: 10
         working-directory: desktop
         run: |
           mkdir -p newer

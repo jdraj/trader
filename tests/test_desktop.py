@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import urllib.request
 
 from trader import broker, db
@@ -10,6 +11,8 @@ from trader import broker, db
 def test_server_names_its_port_and_stops_with_its_parent(tmp_path):
     p = subprocess.Popen([sys.executable, "-m", "trader.desktop"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          env={**os.environ, "TRADER_DATA_DIR": str(tmp_path)})
+    too_long = threading.Timer(60, p.kill)  # a server that never answers fails the test instead of hanging it
+    too_long.start()
     try:
         port = json.loads(p.stdout.readline())["port"]
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/busy", timeout=10) as r:
@@ -17,6 +20,7 @@ def test_server_names_its_port_and_stops_with_its_parent(tmp_path):
         p.stdin.close()
         assert p.wait(20) == 0
     finally:
+        too_long.cancel()
         p.kill()
 
 
