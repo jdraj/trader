@@ -41,6 +41,26 @@ async function main() {
   const test = await call(page, "POST", "backtest", { strategy_id: made.data.id, symbol: "DEMO:TREND", interval: "1d" });
   assert.equal(test.status, 200, JSON.stringify(test.data)); // the strategy runs in its own Python process
   await shot(page, "chart");
+  const watchlist = page.getByRole("complementary", { name: "Watchlist" });
+  for (const width of [700, 900, 1100, 1440]) { // the list and its button stay reachable at every window size
+    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 900), width);
+    await watchlist.getByRole("button", { name: "Add" }).waitFor();
+    await shot(page, `width-${width}`);
+  }
+  await watchlist.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Forex", exact: true }).click();
+  await page.getByRole("option", { name: /EURUSD=X/ }).waitFor();
+  await shot(page, "lists");
+  await page.getByRole("button", { name: /^Add the other/ }).click();
+  await page.getByRole("complementary", { name: "Watchlist" }).getByText("EURUSD=X").waitFor();
+  await page.getByLabel("Search symbols").fill("demo:ch");
+  await page.getByLabel("Search symbols").press("Enter");
+  await page.getByRole("complementary", { name: "Watchlist" }).getByText("DEMO:CHOP").waitFor();
+  await shot(page, "add");
+  await page.getByRole("button", { name: "Close" }).click();
+  // Needs Yahoo, which can be down, so it is only reported.
+  const live = await call(page, "GET", "search?q=maybank"), prices = await call(page, "POST", "chart", { symbol: "1155.KL", interval: "1d" });
+  console.log(`    live search: ${live.data[0]?.symbol ?? JSON.stringify(live.data)}, live prices: ${prices.data.close?.at(-1) ?? JSON.stringify(prices.data)}`);
   console.log("ok  charts and Python strategies work");
 
   // Closing asks first when a strategy is running.

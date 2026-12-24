@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import automation, backtest, broker, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, strategies
+from . import automation, backtest, baskets, broker, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, strategies
 from .ai import chat, passes
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -137,6 +137,22 @@ def add_watch(w: WatchItem):
     db.run("INSERT OR IGNORE INTO watchlist VALUES(?,?,(SELECT COALESCE(MAX(position),0)+1 FROM watchlist))",
            (symbol, w.name[:100] or symbol))
     return watchlist()
+
+
+class WatchMany(BaseModel):
+    items: list[WatchItem] = Field(max_length=50)
+
+
+@app.post("/api/watchlist")
+def add_many(w: WatchMany):
+    for item in w.items:
+        add_watch(item)
+    return watchlist()
+
+
+@app.get("/api/baskets")
+def list_baskets():
+    return baskets.listing()
 
 
 @app.delete("/api/watchlist")
