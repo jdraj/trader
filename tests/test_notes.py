@@ -100,7 +100,7 @@ def test_automatic_review_waits_and_reports_problems(prices, monkeypatch):
 
 @pytest.mark.parametrize("line", ["import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/')", "import subprocess; subprocess.run(['true'])",
                                   "import os; os.system('true')", "open('/tmp/trader-x', 'w')", "import sqlite3; sqlite3.connect(':memory:')",
-                                  "import os; os.open('/tmp/trader-x', os.O_WRONLY | os.O_CREAT)", "import ctypes; ctypes.CDLL(None)"])
+                                  "import os; os.open('/tmp/trader-x', os.O_WRONLY | os.O_CREAT)", "import ctypes, os; ctypes.CDLL('kernel32' if os.name == 'nt' else None)"])
 def test_strategy_code_cannot_reach_out(line):
     code = f"def signals(df, ta):\n    {line}\n    return df.close > 0, df.close < 0"
     with pytest.raises(TraderError, match="can't use|refused|PermissionError|URLError"):
