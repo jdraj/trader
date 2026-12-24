@@ -41,7 +41,13 @@ async function main() {
   const test = await call(page, "POST", "backtest", { strategy_id: made.data.id, symbol: "DEMO:TREND", interval: "1d" });
   assert.equal(test.status, 200, JSON.stringify(test.data)); // the strategy runs in its own Python process
   await shot(page, "chart");
-  await page.getByRole("complementary", { name: "Watchlist" }).getByRole("button", { name: "Add" }).click();
+  const watchlist = page.getByRole("complementary", { name: "Watchlist" });
+  for (const width of [700, 900, 1100, 1440]) { // the list and its button stay reachable at every window size
+    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 900), width);
+    await watchlist.getByRole("button", { name: "Add" }).waitFor();
+    await shot(page, `width-${width}`);
+  }
+  await watchlist.getByRole("button", { name: "Add" }).click();
   await page.getByRole("button", { name: "Forex", exact: true }).click();
   await page.getByRole("option", { name: /EURUSD=X/ }).waitFor();
   await shot(page, "lists");
