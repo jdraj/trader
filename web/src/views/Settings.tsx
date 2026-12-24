@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, usePolled } from "../api";
+import { AppSettings } from "../desktop";
 import { MoomooSetup } from "../panels/Moomoo";
 import { attempt, useApp } from "../store";
 import type { AiProvider } from "../types";
@@ -34,6 +35,7 @@ export default function Settings() {
       <section className="panel pad rows"><div><span><b>Market data</b><small>Yahoo Finance. Free, for personal use, and sometimes delayed.</small></span><span className="chip filled">On</span></div>
         <div><span><b>News and events</b><small>News, science and forum feeds, Polymarket odds and US filings. Choose sources under Ideas and news.</small></span><span className="chip filled">On</span></div></section>
       <MoomooSetup />
+      <AppSettings />
       <p className="muted">Charts drawn with <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts™.</p>
     </div>
   );

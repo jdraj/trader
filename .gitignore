@@ -5,3 +5,6 @@ node_modules/
 data/
 *.log
 .DS_Store
+desktop/build/server/
+desktop/release/
+desktop/newer/

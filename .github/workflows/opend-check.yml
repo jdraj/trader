@@ -1,0 +1,34 @@
+name: Temporary OpenD check
+on: { push: { branches: ["claude/project-thread-30zh2t"] } }
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - working-directory: desktop
+        shell: bash
+        run: |
+          npm ci --ignore-scripts
+          cat > "$RUNNER_TEMP/check.js" <<'JS'
+          const fs = require("fs"), path = require("path"), cp = require("child_process");
+          const o = require(process.cwd() + "/src/opend"), { path7za } = require(process.cwd() + "/node_modules/7zip-bin");
+          (async () => {
+            const dir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, "o-")), file = path.join(dir, "o.7z");
+            await o.checkSigner(process.execPath).then(() => console.log("BAD: node accepted"), (e) => console.log("other signer refused:", e.message));
+            console.log("before:", await o.find(), await o.isRunning());
+            await o.download(fetch, file, (p) => p % 25 || console.log("percent", p), new AbortController().signal);
+            console.log("size", fs.statSync(file).size);
+            const exe = await o.unpack(path7za, file, dir);
+            await o.checkSigner(exe);
+            console.log("signed by Moomoo:", path.basename(exe));
+            cp.spawn(exe, ["/S"], { stdio: "ignore", detached: true }).unref();
+            for (let i = 0; i < 60 && !(await o.find()); i++) await new Promise((r) => setTimeout(r, 3000));
+            const found = await o.find();
+            console.log("after:", found, await o.isRunning());
+            if (found) { cp.spawn(found, [], { stdio: "ignore", detached: true }).unref(); await new Promise((r) => setTimeout(r, 15000)); console.log("running:", await o.isRunning()); }
+            else console.log(cp.execSync('tasklist & dir "%APPDATA%"', { shell: "cmd.exe" }).toString());
+            process.exit(found ? 0 : 1);
+          })().catch((e) => { console.error("FAILED", e); process.exit(1); });
+          JS
+          node "$RUNNER_TEMP/check.js"

@@ -189,3 +189,5 @@ main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(>
   .chart-view, .chart-view.no-watch, .chart-view.no-side { display: flex; flex-direction: column; height: auto; } .chart-area { flex: none; height: 58vh; } .side-panel { height: 70vh; } .bottom { min-height: 200px; } .toolbar .grow { display: none; } .toolbar .segmented { overflow-x: auto; } .menu-panel.right { right: auto; left: 0; }
   .account-top, .strategies { grid-template-columns: minmax(0, 1fr); } .account-top > :first-child { grid-row: auto; } .strategies > * { grid-column: 1 !important; } .page { padding: 16px 14px 30px; }
 }
+.opend { display: grid; gap: 12px; justify-items: start; } .opend > * { max-width: 100%; } .opend progress { width: 100%; height: 6px; accent-color: var(--buy); } .opend .switch-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 14px; } .switch-row small { display: block; color: var(--muted); }
+.side .update-sign { color: #d8b477; }

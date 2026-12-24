@@ -329,6 +329,12 @@ def tickets(status: str | None = None) -> list[dict]:
     return db.rows(f"SELECT * FROM tickets {where} ORDER BY id DESC LIMIT 100", args)
 
 
+def stops_to_place() -> int:
+    """Stop losses that this app still has to send to Moomoo, which it can only do while it is open."""
+    return db.row("SELECT COUNT(*) AS n FROM tickets WHERE stop_loss IS NOT NULL AND (status IN ('sending','sent','unclear') "
+                  "OR (status='filled' AND stop_state IN ('waiting','sending')))")["n"]
+
+
 def dismiss(ticket_id: int) -> dict:
     db.run("UPDATE tickets SET status='dismissed' WHERE id=? AND status='waiting'", (ticket_id,))
     return ticket(ticket_id)

@@ -6,17 +6,25 @@ assistant that uses your own Anthropic or Gemini key.
 Trading is simulated unless you connect [Moomoo](#connect-moomoo). Real-money orders are off until you switch them on, and each
 one waits for your approval.
 
-## Start it
+## Install on Windows
 
-1. Install [Python](https://www.python.org/downloads/) 3.11 or newer. On Windows, tick **Add Python to PATH** in the installer.
+1. Open the [latest release](https://github.com/jdraj/trader/releases/latest) and download `Trader-Setup-x.y.z.exe`.
+2. Run it. Windows warns that the publisher is unknown, because the installer isn't code-signed. Choose **More info**, then
+   **Run anyway**.
+
+If you used Trader before with `run.py`, choose **Bring over my data** on the first start and pick your old folder.
+
+**Updates:** Trader checks for a new version when it starts and every few hours. Click **Download**, then **Restart to update**, under
+**Settings, This app**. You can also check there yourself. Nothing is downloaded until you ask. A downloaded update also installs when
+you close Trader.
+
+## Run it without installing
+
+On a Mac or Linux, or to run it from the code:
+
+1. Install [Python](https://www.python.org/downloads/) 3.11 or newer.
 2. On this repository's page, choose **Code**, then **Download ZIP**, and unzip it.
-3. Open a terminal in the unzipped folder and run:
-
-   ```bash
-   python run.py
-   ```
-
-   On a Mac or Linux, use `python3 run.py`.
+3. Open a terminal in the unzipped folder and run `python3 run.py` (`python run.py` on Windows).
 
 The first start takes a few minutes while it installs what it needs. After that your browser opens at
 `http://127.0.0.1:8787`. Keep the terminal window open while you use the app, and press Ctrl+C there to stop it.
@@ -47,9 +55,15 @@ with `DEMO:` are made-up prices for trying things out offline.
 ## Connect Moomoo
 
 1. Open an account in the Moomoo app if you don't have one.
-2. Download OpenD from Moomoo's website, under API. Choose the version with a window.
-3. Open OpenD and log in. The first time, Moomoo asks you to complete a questionnaire and agreements.
-4. Leave OpenD running. In this app, open **Settings** and switch on **Trade through Moomoo**.
+2. In Trader, open **Settings** and click **Download and install OpenD**. Trader gets it from Moomoo's website, checks that Moomoo
+   signed it, and opens Moomoo's installer. If you already have the file, choose **Use a file I have**.
+3. Log in to OpenD. The first time, Moomoo asks you to complete a questionnaire and agreements.
+
+After that, OpenD opens together with Trader. You can switch that off in Settings. OpenD isn't part of Trader, because we found no
+permission from Moomoo to pass it on.
+
+If you run Trader without installing it, download OpenD from Moomoo's website under API, choose the version with a window, and switch
+on **Trade through Moomoo** in Settings yourself.
 
 Start with the Moomoo paper account. To place real orders, switch on **Allow real-money orders** in Settings, then click Unlock in
 OpenD and enter your trading password there. This app never asks for that password.
@@ -85,8 +99,9 @@ What to expect:
 - Hong Kong lot sizes differ by company and aren't checked, so round those orders yourself.
 - Python strategies are kept from using files, the internet and other programs, but that isn't a full safeguard. Only run code you
   have read.
-- Your accounts, strategies and chats stay in the `data` folder. API keys go in your computer's keychain, or in a private file
-  in `data` if there isn't one. When you use the assistant, your messages and what it looks up go to the provider you chose.
+- Your accounts, strategies and chats stay on your computer, in `%APPDATA%\Trader\data`, or in the `data` folder if you use `run.py`.
+  Uninstalling Trader leaves them there. API keys go in your computer's keychain, or in a private file
+  in that folder if there isn't one. When you use the assistant, your messages and what it looks up go to the provider you chose.
 - This is a tool, not financial advice.
 
 ## For developers
@@ -100,3 +115,12 @@ cd web && npm install && npm run build
 ```
 
 The built page is committed in `trader/static` so that running the app needs only Python.
+
+The desktop app is in `desktop`. It is an Electron window around the same server. After `python run.py` has run once:
+
+```bash
+cd desktop && npm install && npm start
+```
+
+GitHub builds and tests the Windows installer for every pull request. Every change merged into the default branch becomes a new release,
+which installed copies then offer as an update.

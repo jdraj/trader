@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { api, usePolled } from "../api";
 import { Allocation } from "../charts/viz";
+import { desktop, OpenDSetup } from "../desktop";
 import { money, price, qty, signedMoney, tone, when } from "../format";
 import { attempt, useApp } from "../store";
 import type { Instrument, LiveTicket, MoomooAccount, MoomooDetail, MoomooPosition, MoomooStatus } from "../types";
@@ -127,7 +128,8 @@ export function MoomooSetup() {
   const change = async (p: Partial<MoomooStatus>, done?: string) => { setBusy(true); await attempt(async () => s.set({ moomoo: await api("moomoo", "PUT", p) }), done); setBusy(false); };
   return <><h2 className="group">Moomoo</h2><section className="panel pad moomoo-setup">
     <header><div><b>Trade through Moomoo</b><p className="muted">Connects to Moomoo's OpenD program on this computer. Every order needs your approval.</p></div><Switch label="Use Moomoo" on={m.on} onChange={(on) => change({ on })} /></header>
-    {!m.connected && <ol className="setup-steps"><li>Open an account in the Moomoo app if you don't have one.</li><li>Download OpenD from Moomoo's website, under <b>API</b>. Choose the version with a window, not the command line one.</li><li>Open OpenD and log in with your Moomoo account. The first time, Moomoo asks you to complete a questionnaire and agreements.</li><li>Leave OpenD running, then switch this on.</li></ol>}
+    {desktop && <OpenDSetup connected={m.connected} connect={() => change({ on: true })} />}
+    {!desktop && !m.connected && <ol className="setup-steps"><li>Open an account in the Moomoo app if you don't have one.</li><li>Download OpenD from Moomoo's website, under <b>API</b>. Choose the version with a window, not the command line one.</li><li>Open OpenD and log in with your Moomoo account. The first time, Moomoo asks you to complete a questionnaire and agreements.</li><li>Leave OpenD running, then switch this on.</li></ol>}
     {m.on && <>{busy ? <p className="row"><span className="spinner" />Connecting</p> : m.connected ? <p className="row"><Icon name="check" size={16} />Connected. {m.accounts.length} {m.accounts.length === 1 ? "account" : "accounts"} found.</p> : <Note><div className="row wrap">{m.message}<Button small onClick={() => attempt(s.loadMoomoo)}>Try again</Button></div></Note>}
       <div className="rows">
         <div><span><b>Allow real-money orders</b><small>Off means only Moomoo's paper accounts can be used. To send real orders, also click Unlock in OpenD and enter your trading password there. This app never asks for it.</small></span><Switch label="Allow real-money orders" on={m.real} onChange={(real) => (real ? setAsk(true) : change({ real }, "Real-money orders are off"))} /></div>

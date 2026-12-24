@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
 import { api } from "./api";
+import { UpdateSign, Welcome } from "./desktop";
 import { ReviewOrder } from "./panels/Moomoo";
 import { SymbolSearch } from "./panels/SymbolSearch";
 import { attempt, useApp, type View } from "./store";
@@ -32,6 +33,7 @@ export default function App() {
         <div className="brand"><Logo /><b>Trader</b></div>
         {NAV.map(([v, text]) => <button key={v} type="button" aria-label={text} aria-current={s.view === v ? "page" : undefined} onClick={() => s.set({ view: v })}><Icon name={v} size={20} /><span>{text}</span></button>)}
         <div className="grow" />
+        <UpdateSign />
         <button type="button" aria-label={s.theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => s.set({ theme: s.theme === "dark" ? "light" : "dark" })}><Icon name={s.theme === "dark" ? "sun" : "moon"} size={20} /><span>{s.theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
         <button type="button" aria-label={s.navOpen ? "Fold menu" : "Open menu"} aria-expanded={s.navOpen} onClick={() => s.set({ navOpen: !s.navOpen })}><Icon name="fold" size={20} /><span>{s.navOpen ? "Fold menu" : "Open menu"}</span></button>
       </nav>
@@ -44,6 +46,7 @@ export default function App() {
         {s.view === "settings" && <Settings />}
       </main>
       {s.reviewing !== null && <ReviewOrder id={s.reviewing} />}
+      <Welcome />
       {s.searchOpen && <SymbolSearch />}
       <div className="toasts" role="status" aria-live="polite">{s.toasts.map((t) => <div key={t.id} className={t.bad ? "bad" : ""}><Icon name={t.bad ? "warn" : "check"} size={16} />{t.text}
         <button type="button" aria-label="Dismiss" onClick={() => s.set({ toasts: s.toasts.filter((x) => x.id !== t.id) })}><Icon name="close" size={14} /></button></div>)}</div>

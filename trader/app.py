@@ -76,6 +76,13 @@ async def bad_request(_, e: RequestValidationError):
     return JSONResponse({"error": f"{where}: {first['msg'].removeprefix('Value error, ')}".strip(": ")}, 422)
 
 
+@app.get("/api/busy")
+def busy():
+    """What stops working if the app closes now, for the desktop app to mention before it quits."""
+    running = sum(1 for a in automation.listing() if a["active"])
+    return {"automations": running, "stops": broker.stops_to_place()}
+
+
 # ---- Market ----
 
 class IndicatorSpec(BaseModel):
