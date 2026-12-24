@@ -50,7 +50,7 @@ export function UpdateSign() {
   const u = useUpdates(), set = useApp((s) => s.set);
   if (u.state !== "available" && u.state !== "ready" && u.state !== "downloading") return null;
   const text = u.state === "ready" ? "Restart to update" : u.state === "downloading" ? `Downloading ${u.percent}%` : "Update available";
-  return <button type="button" className="update-sign" aria-label={text} onClick={() => set({ view: "settings" })}><Icon name="download" size={20} /><span>{text}</span></button>;
+  return <button type="button" className="update-sign" aria-label={text} onClick={() => (u.state === "ready" ? desktop!.updates.install() : set({ view: "settings" }))}><Icon name="download" size={20} /><span>{text}</span></button>;
 }
 
 function UpdateRow({ version }: { version: string }) {

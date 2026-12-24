@@ -26,6 +26,8 @@ async function main() {
 
   const before = version();
   const app = await _electron.launch({ executablePath: exe, args: [], timeout: 120000, env: { ...process.env, TRADER_USER_DATA: fs.mkdtempSync(path.join(os.tmpdir(), "trader-update-")) } });
+  app.process().stdout.on("data", (d) => process.stdout.write(`app: ${d}`));
+  app.process().stderr.on("data", (d) => process.stdout.write(`app: ${d}`));
   const page = await app.firstWindow();
   page.setDefaultTimeout(120000);
   await page.waitForURL(/127\.0\.0\.1/);
@@ -34,9 +36,13 @@ async function main() {
   await page.getByText("Version 1.1.0 is available.").waitFor();
   await page.screenshot({ path: path.join(__dirname, "..", "release", "screenshots", "update.png") });
   await page.getByRole("button", { name: "Download", exact: true }).click();
-  const closed = app.waitForEvent("close", { timeout: 60000 });
-  await page.getByRole("button", { name: "Restart to update" }).last().click();
-  await closed;
+  const restart = page.getByRole("main").getByRole("button", { name: "Restart to update" });
+  await restart.waitFor().catch(async (e) => { console.log("shown instead:", await page.locator("[role=status]").allInnerTexts()); throw e; });
+  console.log("ok  downloaded");
+  const closed = app.waitForEvent("close", { timeout: 90000 });
+  await restart.click();
+  await closed.catch(async (e) => { console.log(version(), execFileSync("tasklist", { encoding: "utf8" }).split("\n").filter((l) => /trader|python/i.test(l)).join("\n")); throw e; });
+  console.log("ok  closed to install");
   for (let i = 0; i < 90 && !version().startsWith("1.1.0"); i++) await wait(2000);
   assert.ok(version().startsWith("1.1.0"), `still ${version()}`);
   let running = "";
