@@ -101,7 +101,7 @@ def test_gemini_tool_call_keeps_its_signature(server):
     assert second[1]["parts"][1]["thoughtSignature"] == "YWJjZA=="
     assert second[2]["parts"][0]["functionResponse"]["name"] == "list_simulation_accounts"
     declared = server.requests[0][2]["tools"][0]["functionDeclarations"]
-    assert len(declared) == len(chat.tools.TOOLS)
+    assert len(declared) == len(chat.tools.definitions())
     talk("hello", "gemini", events[0]["id"])
     assert server.requests[2][2]["contents"][:3] == second
 
