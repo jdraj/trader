@@ -151,7 +151,7 @@ def _ask(kind: str, method: str, *args, **kwargs):
     raise TraderError(f"Moomoo: {text}")
 
 
-def _num(v):
+def number(v):
     try:
         v = float(v)
     except (TypeError, ValueError):
@@ -186,18 +186,18 @@ def _where(a: dict) -> dict:
 
 
 def _positions(a: dict) -> list[dict]:
-    return [{"symbol": symbol_for(p["code"]), "code": p["code"], "name": p["stock_name"], "qty": _num(p["qty"]) or 0, "can_sell": _num(p["can_sell_qty"]) or 0,
-             "cost": _num(p["average_cost"]) or _num(p["cost_price"]), "last": _num(p["nominal_price"]), "value": _num(p["market_val"]),
-             "gain": _num(p["unrealized_pl"]) if _num(p["unrealized_pl"]) is not None else _num(p["pl_val"]), "currency": p["currency"], "side": p["position_side"]}
-            for p in _ask("trade", "position_list_query", **_where(a)) if _num(p["qty"])]
+    return [{"symbol": symbol_for(p["code"]), "code": p["code"], "name": p["stock_name"], "qty": number(p["qty"]) or 0, "can_sell": number(p["can_sell_qty"]) or 0,
+             "cost": number(p["average_cost"]) or number(p["cost_price"]), "last": number(p["nominal_price"]), "value": number(p["market_val"]),
+             "gain": number(p["unrealized_pl"]) if number(p["unrealized_pl"]) is not None else number(p["pl_val"]), "currency": p["currency"], "side": p["position_side"]}
+            for p in _ask("trade", "position_list_query", **_where(a)) if number(p["qty"])]
 
 
 def _orders(a: dict, history: bool = False) -> list[dict]:
     method = "history_order_list_query" if history else "order_list_query"
     return [{"id": str(o["order_id"]), "symbol": symbol_for(o["code"]), "code": o["code"], "name": o["stock_name"],
              "side": "buy" if str(o["trd_side"]).startswith("BUY") else "sell", "type": str(o["order_type"]).replace("_", " ").lower().replace("normal", "limit"),
-             "qty": _num(o["qty"]) or 0, "price": _num(o["price"]), "trigger": _num(o["aux_price"]), "filled": _num(o["dealt_qty"]) or 0,
-             "fill_price": _num(o["dealt_avg_price"]), "state": o["order_status"], "status": WORDS.get(o["order_status"], "Unknown"),
+             "qty": number(o["qty"]) or 0, "price": number(o["price"]), "trigger": number(o["aux_price"]), "filled": number(o["dealt_qty"]) or 0,
+             "fill_price": number(o["dealt_avg_price"]), "state": o["order_status"], "status": WORDS.get(o["order_status"], "Unknown"),
              "open": o["order_status"] in OPEN, "time": o["create_time"], "currency": o["currency"], "remark": o["remark"],
              "message": o["last_err_msg"] if o["last_err_msg"] not in ("", "N/A") else None}
             for o in _ask("trade", method, **_where(a))]
@@ -206,7 +206,7 @@ def _orders(a: dict, history: bool = False) -> list[dict]:
 def account(account_id: str) -> dict:
     a = _account(account_id)
     funds = _ask("trade", "accinfo_query", currency=a["currency"], **_where(a))[0]
-    return {**a, "total": _num(funds["total_assets"]), "cash": _num(funds["cash"]), "invested": _num(funds["market_val"]), "power": _num(funds["power"]),
+    return {**a, "total": number(funds["total_assets"]), "cash": number(funds["cash"]), "invested": number(funds["market_val"]), "power": number(funds["power"]),
             "positions": _positions(a), "orders": _orders(a)}
 
 
@@ -221,12 +221,20 @@ def status() -> dict:
     return out
 
 
+def connect_quotes() -> None:
+    _link.get("quote")
+
+
+def snapshot(codes: list[str]) -> list[dict]:
+    return _ask("quote", "get_market_snapshot", codes)
+
+
 def quote(symbol: str) -> dict:
     """Moomoo's live price if the user's plan includes it for programs, otherwise the free one."""
     try:
-        snap = _ask("quote", "get_market_snapshot", [code_for(symbol)])[0]
-        if _num(snap["last_price"]):
-            return {"price": _num(snap["last_price"]), "source": "Moomoo, live"}
+        snap = snapshot([code_for(symbol)])[0]
+        if number(snap["last_price"]):
+            return {"price": number(snap["last_price"]), "source": "Moomoo, live"}
     except TraderError:
         pass
     frame, info = market.candles(symbol, "1m" if not symbol.startswith("DEMO:") else "1d")
@@ -238,7 +246,7 @@ def live_prices() -> list[dict]:
     out = []
     for name, code in (("US shares", "US.AAPL"), ("Hong Kong shares", "HK.00700"), ("Bursa Malaysia", "MY.1155"), ("Singapore shares", "SG.D05")):
         try:
-            out.append({"market": name, "live": bool(_num(_ask("quote", "get_market_snapshot", [code])[0]["last_price"]))})
+            out.append({"market": name, "live": bool(number(snapshot([code])[0]["last_price"]))})
         except TraderError:
             out.append({"market": name, "live": False})
     return out
@@ -465,6 +473,9 @@ def _place_stop(t: dict, a: dict) -> None:
         log.exception("Stop loss for ticket %s failed", t["id"])
         change = ("unclear", None, f"Unexpected problem: {type(e).__name__}")
     db.run("UPDATE tickets SET stop_state=?, stop_order_id=?, stop_message=? WHERE id=?", (*change, t["id"]))
+    if change[0] != "placed":  # the window may be closed, so say it where it will be seen
+        from . import alerts
+        alerts.tell(f"Check your stop loss for {t['symbol']}", f"{'It could not be placed at Moomoo' if change[0] == 'failed' else 'Moomoo did not confirm it'}. {change[2]}", "order", t["symbol"])
 
 
 def retry_stop(ticket_id: int) -> dict:

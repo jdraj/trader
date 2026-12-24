@@ -7,7 +7,7 @@ import json
 import logging
 import math
 
-from . import db, market
+from . import db, live, market
 from .errors import TraderError
 from .strategy import Costs, costs_for, default_costs
 
@@ -101,8 +101,12 @@ def delete_account(account_id: int) -> None:
         db.run("DELETE FROM accounts WHERE id=?", (account_id,))
 
 
-def _live_price(frame) -> float | None:
+def _live_price(symbol, frame) -> float | None:
     """Latest price if the market is trading right now."""
+    return live.fresh(symbol) or _bar_price(frame)
+
+
+def _bar_price(frame) -> float | None:
     return float(frame["close"].iloc[-1]) if db.now() - frame.index[-1].timestamp() < FRESH else None
 
 
@@ -121,7 +125,7 @@ def place(account_id: int, symbol: str, side: str, type_: str, qty: float, price
     lots = qty / info.lot
     if abs(lots - round(lots)) > 1e-6:
         raise TraderError(f"{symbol} trades in multiples of {info.lot:g}.")
-    last = float(frame["close"].iloc[-1])
+    last = live.fresh(symbol) or float(frame["close"].iloc[-1])
     ref = last if type_ == "market" else price
     sign = 1 if side == "buy" else -1
     if stop_loss is not None and sign * (ref - stop_loss) <= 0:
@@ -146,10 +150,10 @@ def place(account_id: int, symbol: str, side: str, type_: str, qty: float, price
             "target_distance,source,created,checked_until) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (account_id, symbol, side, type_, qty, price, stop_loss, take_profit, stop_distance, target_distance,
              source, t, t))
-        live = _live_price(frame)
-        if type_ == "market" and live:
+        trading = _live_price(symbol, frame)
+        if type_ == "market" and trading:
             with db.connect() as c:
-                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), live, t)
+                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), trading, t)
         return db.row("SELECT * FROM orders WHERE id=?", (order_id,))
 
 
@@ -177,9 +181,9 @@ def close_position(account_id: int, symbol: str, source: str = "you") -> dict:
                 "INSERT INTO orders(account_id,symbol,side,type,qty,role,source,created,checked_until) "
                 "VALUES(?,?,?,'market',?,'close',?,?,?)",
                 (account_id, symbol, "sell" if p["qty"] > 0 else "buy", abs(p["qty"]), source, t, t)).lastrowid
-            live = _live_price(frame)
-            if live:
-                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), live, t)
+            trading = _live_price(symbol, frame)
+            if trading:
+                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), trading, t)
     return db.row("SELECT * FROM orders WHERE id=?", (order_id,))
 
 
@@ -327,7 +331,7 @@ def process(symbol: str) -> None:
                 if start + 60 <= now:  # the forming bar is looked at again next time
                     c.execute("UPDATE orders SET checked_until=? WHERE symbol=? AND status='open' AND checked_until<=?",
                               (start + 60, symbol, start))
-        c.execute("UPDATE positions SET last_price=? WHERE symbol=?", (float(frame["close"].iloc[-1]), symbol))
+        c.execute("UPDATE positions SET last_price=? WHERE symbol=?", (live.fresh(symbol) or float(frame["close"].iloc[-1]), symbol))
 
 
 def tick() -> None:

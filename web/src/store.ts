@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { api } from "./api";
-import type { Account, AiProvider, Backtest, CatalogItem, Drawings, Figure, Level, MoomooStatus, Screen, Strategy, Study, Trade } from "./types";
+import type { Account, Alert, AlertSpec, AiProvider, Backtest, CatalogItem, Drawings, Figure, Level, MoomooStatus, Screen, Strategy, Study, Trade } from "./types";
 
-export type View = "markets" | "company" | "screener" | "chart" | "news" | "strategies" | "accounts" | "settings";
+export type View = "markets" | "company" | "screener" | "chart" | "news" | "strategies" | "alerts" | "accounts" | "settings";
 export type Mode = "none" | "level" | "trend";
 export const INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "Day"], ["1wk", "Week"]] as const;
 
@@ -12,7 +12,7 @@ const saved = <T,>(key: string, fallback: T): T => {
 const keep = (key: string, v: unknown) => localStorage.setItem(key, JSON.stringify(v));
 
 export interface Watched { symbol: string; name: string }
-interface Toast { id: number; text: string; bad?: boolean }
+interface Toast { id: number; text: string; bad?: boolean; icon?: string }
 interface State {
   view: View; theme: "dark" | "light"; safeColors: boolean; navOpen: boolean; watchOpen: boolean; side: "order" | "assistant"; sideOpen: boolean;
   symbol: string; interval: string; studies: Study[]; mode: Mode;
@@ -23,9 +23,10 @@ interface State {
   moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo";
   marketTab: "world" | "us" | "bursa" | "economy"; screen: Screen; figures: Figure[];
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
+  alerts: Alert[] | null; alerting: { symbol: string; kind?: AlertSpec["kind"]; alert?: Alert } | null; unseen: number; eventsTurn: number;
   set: (p: Partial<State>) => void;
-  toast: (text: string, bad?: boolean) => void;
-  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>; loadWatch: () => Promise<void>;
+  toast: (text: string, bad?: boolean, icon?: string) => void;
+  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>; loadWatch: () => Promise<void>; loadAlerts: () => Promise<void>;
   addWatch: (w: Watched) => Promise<void>; addAll: (items: Watched[]) => Promise<void>; removeWatch: (symbol: string) => Promise<void>;
   draw: (symbol: string, d: Drawings) => void;
 }
@@ -41,15 +42,16 @@ export const useApp = create<State>((set, get) => ({
   marketTab: saved("marketTab", "world"), figures: [],
   screen: saved("screen", { market: "US", sector: "", shariah: false, all_shares: false, rules: [{ field: "revenue_growth", side: "min", value: 10 }, { field: "net_margin", side: "min", value: 10 }, { field: "pe", side: "max", value: 25 }] }),
   moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim",
+  alerts: null, alerting: null, unseen: 0, eventsTurn: 0,
   set: (p) => {
     set(p);
     for (const k of PERSIST) if (k in p) keep(k, p[k]);
     if (p.theme) { localStorage.setItem("theme", p.theme); document.documentElement.dataset.theme = p.theme; }
   },
-  toast: (text, bad) => {
+  toast: (text, bad, icon) => {
     const id = Date.now() + Math.random();
-    set({ toasts: [...get().toasts, { id, text, bad }] });
-    setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), bad ? 8000 : 4000);
+    set({ toasts: [...get().toasts, { id, text, bad, icon }] });
+    setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), bad || icon ? 8000 : 4000);
   },
   loadAccounts: async () => {
     const accounts = await api<Account[]>("accounts");
@@ -60,6 +62,7 @@ export const useApp = create<State>((set, get) => ({
   loadStrategies: async () => set({ strategies: await api("strategies") }),
   loadAi: async () => set({ ai: await api("ai") }),
   loadMoomoo: async () => set({ moomoo: await api("moomoo"), moomooTurn: get().moomooTurn + 1 }),
+  loadAlerts: async () => set({ alerts: await api("alerts") }),
   loadWatch: async () => set({ watch: await api("watchlist") }),
   addWatch: async (w) => { set({ watch: await api("watchlist", "PUT", w) }); get().toast(`${w.symbol} added to your watchlist`); },
   addAll: async (items) => { set({ watch: await api("watchlist", "POST", { items }) }); get().toast(`${items.length} added to your watchlist`); },

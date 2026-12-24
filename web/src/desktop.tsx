@@ -9,11 +9,14 @@ type UpdateStatus =
   | { state: "error"; message: string };
 type OpenDJob = { state: "idle" | "unpacking" | "installing" | "done" } | { state: "downloading"; percent: number } | { state: "error"; message: string };
 interface OpenDStatus { supported: boolean; installed: boolean; job: OpenDJob; autoStart: boolean }
+interface BackgroundStatus { keep: boolean; login: boolean; canLogin: boolean }
 interface Bridge {
   info(): Promise<{ version: string; firstRun: boolean }>;
   startFresh(): Promise<void>;
   bringOver(): Promise<{ error?: string } | null>;
   updates: { status(): Promise<UpdateStatus>; check(): Promise<UpdateStatus>; download(): Promise<UpdateStatus>; install(): Promise<void>; onChange(fn: (s: UpdateStatus) => void): () => void };
+  background: { status(): Promise<BackgroundStatus>; set(change: Partial<BackgroundStatus>): Promise<BackgroundStatus> };
+  onNotice(fn: (e: { kind: string; symbol: string | null }) => void): () => void;
   opend: { status(): Promise<OpenDStatus>; download(): Promise<void>; choose(): Promise<void>; cancel(): Promise<void>; launch(): Promise<void>; page(): Promise<void>; autoStart(on: boolean): Promise<void>; onChange(fn: (j: OpenDJob) => void): () => void };
 }
 declare global { interface Window { desktop?: Bridge } }
@@ -63,11 +66,20 @@ function UpdateRow({ version }: { version: string }) {
         : u.state !== "unsupported" && <Button small busy={u.state === "checking" || u.state === "downloading"} onClick={() => desktop!.updates.check()}>Check for updates</Button>}</div>;
 }
 
+function Background() {
+  const [b, setB] = useState<BackgroundStatus>();
+  useEffect(() => { desktop!.background.status().then(setB); }, []);
+  if (!b) return null;
+  const change = (c: Partial<BackgroundStatus>) => attempt(async () => setB(await desktop!.background.set(c)));
+  return <><div><span><b>Keep running when the window is closed</b><small>Alerts, stop losses and strategies then keep working. Open or quit Trader from its icon next to the clock.</small></span><Switch label="Keep running when the window is closed" on={b.keep} onChange={(keep) => change({ keep })} /></div>
+    {b.canLogin && <div><span><b>Start with Windows</b><small>Opens in the background when you log in to this computer.</small></span><Switch label="Start with Windows" on={b.login} onChange={(login) => change({ login })} /></div>}</>;
+}
+
 export function AppSettings() {
   const [version, setVersion] = useState(""), [ask, setAsk] = useState(false);
   useEffect(() => { desktop?.info().then((i) => setVersion(i.version)); }, []);
   if (!desktop) return null;
-  return <><h2 className="group">This app</h2><section className="panel pad rows"><UpdateRow version={version} />
+  return <><h2 className="group">This app</h2><section className="panel pad rows"><UpdateRow version={version} /><Background />
     <div><span><b>Bring over data from an older copy</b><small>Replaces what is in this app with the accounts, chats and strategies from a Trader folder.</small></span><Button small onClick={() => setAsk(true)}>Choose folder</Button></div></section>
     {ask && <Confirm title="Replace this app's data?" text="Accounts, chats, strategies and notes in this app are replaced by the ones from the folder you choose. A copy of the current ones is kept on this computer." action="Choose folder" onClose={() => setAsk(false)} onYes={bring} />}</>;
 }

@@ -1,17 +1,20 @@
 // Trader's desktop window. It starts the Python server, shows its page, and handles updates and Moomoo's OpenD.
-const { app, BrowserWindow, dialog, ipcMain, Menu, net, session, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, session, shell, Tray } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { bringOver, findData } = require("./data");
 const { OpenD, PAGE } = require("./opend");
+const { Notices } = require("./notices");
 const { Server } = require("./server");
 const { Updates } = require("./updates");
 
 if (process.env.TRADER_USER_DATA) app.setPath("userData", process.env.TRADER_USER_DATA); // tests use their own folder
+if (process.platform === "win32") app.setAppUserModelId("app.jdraj.trader"); // Windows shows notifications only for an app it knows from the start menu
+const hidden = process.argv.includes("--hidden"); // started with Windows
 const inUserData = (name) => path.join(app.getPath("userData"), name);
 const dataDir = inUserData("data"), logFile = inUserData("server.log");
 
-let win = null, address = "", closing = false, stopped = false;
+let win = null, tray = null, address = "", closing = false, stopped = false;
 const send = (channel, value) => { if (win && !win.isDestroyed()) win.webContents.send(channel, value); };
 
 const prefs = {
@@ -29,6 +32,36 @@ const opend = new OpenD({
   sevenZip: require("7zip-bin").path7za.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`),
 });
 
+const show = () => { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
+const keeps = () => !!tray && prefs.read().keepRunning !== false;
+const notify = (title, body, clicked = () => {}) => {
+  const n = new Notification({ title, body });
+  n.on("click", () => { show(); clicked(); notify.open.delete(n); });
+  n.on("close", () => notify.open.delete(n));
+  notify.open.add(n); // or it is cleaned up before it can be clicked
+  if (notify.open.size > 50) notify.open.delete(notify.open.values().next().value);
+  n.show();
+};
+notify.open = new Set();
+const notices = new Notices({
+  look: (after) => fetch(`${address}/api/alerts/new${after == null ? "" : `?after=${after}`}`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()),
+  last: () => prefs.read().lastNotice, keep: (lastNotice) => prefs.write({ lastNotice }),
+  inUse: () => !!win && !win.isDestroyed() && win.isVisible() && win.isFocused(), // the page shows them itself then
+  show: (title, text, event) => notify(title, text, () => send("notice:open", event)),
+});
+
+/** The icon next to the clock, from where a closed window opens again. */
+function createTray() {
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "tray.png")));
+  } catch (e) {
+    return console.error(e); // then closing the window quits, as there would be no way back to it
+  }
+  tray.setToolTip("Trader");
+  tray.on("click", show);
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Trader", click: show }, { type: "separator" }, { label: "Quit Trader", click: async () => { if (!closing && await mayClose("Quit")) await quit(); } }]));
+}
+
 async function problem(title, text) {
   const { response } = await dialog.showMessageBox({ type: "error", title: "Trader", message: title, detail: `${text}\n\nDetails are in ${logFile}`, buttons: ["Restart Trader", "Open details", "Close"], defaultId: 0, cancelId: 2 });
   if (response === 1) await shell.openPath(logFile);
@@ -44,12 +77,15 @@ async function mayClose(action) {
   if (busy?.automations) lines.push(busy.automations === 1 ? "A strategy is trading a simulation account. It pauses until you open Trader again."
     : `${busy.automations} strategies are trading simulation accounts. They pause until you open Trader again.`);
   if (!lines.length) return true;
-  const { response } = await dialog.showMessageBox(win, { type: "warning", title: "Trader", message: `${action} Trader now?`, detail: lines.join("\n\n"), buttons: [action, "Keep open"], defaultId: 1, cancelId: 1 });
+  const { response } = await dialog.showMessageBox(...(win.isVisible() ? [win] : []), { type: "warning", title: "Trader", message: `${action} Trader now?`, detail: lines.join("\n\n"), buttons: [action, "Keep open"], defaultId: 1, cancelId: 1 });
   return response === 0;
 }
 
 async function quit() {
   closing = true;
+  notices.stop();
+  tray?.destroy();
+  tray = null;
   opend.cancel();
   await server.stop();
   stopped = true;
@@ -58,7 +94,7 @@ async function quit() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 420, minHeight: 600, backgroundColor: "#050608", title: "Trader", autoHideMenuBar: true,
+    width: 1440, height: 900, minWidth: 420, minHeight: 600, show: !hidden, backgroundColor: "#050608", title: "Trader", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.removeMenu();
@@ -75,6 +111,11 @@ function createWindow() {
     if (stopped) return;
     e.preventDefault();
     if (asking || closing) return;
+    if (keeps() && address) {
+      win.hide();
+      if (!prefs.read().toldHiding) { prefs.write({ toldHiding: true }); notify("Trader is still running", "Alerts, stop losses and strategies keep working. To quit, right-click Trader's icon next to the clock."); }
+      return;
+    }
     asking = true;
     if (await mayClose("Close")) await quit();
     asking = false;
@@ -87,6 +128,9 @@ async function openMoomoo() {
   const m = await fetch(`${address}/api/moomoo`).then((r) => r.json()).catch(() => null);
   if (m?.on && !m.connected && (await opend.status()).installed) await opend.launch().catch((e) => console.error(e));
 }
+
+const canLogin = app.isPackaged && process.platform === "win32";
+const background = () => ({ keep: prefs.read().keepRunning !== false, canLogin, login: canLogin && app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin });
 
 const handlers = {
   "info": () => ({ version: app.getVersion(), firstRun: !prefs.read().welcomed }),
@@ -124,6 +168,12 @@ const handlers = {
     stopped = true;
     updates.updater.quitAndInstall(true, true);
   },
+  "background:status": () => background(),
+  "background:set": (change) => {
+    if (typeof change?.keep === "boolean") prefs.write({ keepRunning: change.keep });
+    if (typeof change?.login === "boolean" && canLogin) app.setLoginItemSettings({ openAtLogin: change.login, args: ["--hidden"] });
+    return background();
+  },
   "opend:status": async () => ({ ...(await opend.status()), autoStart: prefs.read().openOpenD !== false }),
   "opend:download": () => { opend.setUp(null); },
   "opend:choose": async () => {
@@ -137,7 +187,7 @@ const handlers = {
 };
 
 async function main() {
-  app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on("second-instance", show);
   app.on("window-all-closed", () => {}); // `quit` decides
   app.on("before-quit", (e) => { if (!stopped) { e.preventDefault(); quit(); } });
   session.defaultSession.setPermissionRequestHandler((_wc, permission, allow) => allow(permission === "clipboard-sanitized-write"));
@@ -148,6 +198,7 @@ async function main() {
     });
   }
   createWindow();
+  createTray();
   await win.loadFile(path.join(__dirname, "starting.html"));
   try {
     address = await server.start();
@@ -158,6 +209,7 @@ async function main() {
   if (closing) return;
   await win.loadURL(address);
   updates.watch();
+  notices.start();
   openMoomoo();
 }
 

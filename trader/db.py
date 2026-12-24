@@ -64,6 +64,12 @@ CREATE TABLE IF NOT EXISTS tickets(
   price_source TEXT NOT NULL, stop_loss REAL, reason TEXT, source TEXT NOT NULL, created REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'waiting', message TEXT, sent REAL, order_id TEXT, filled REAL NOT NULL DEFAULT 0, fill_price REAL,
   stop_state TEXT, stop_order_id TEXT, stop_message TEXT, stop_tried REAL);
+CREATE TABLE IF NOT EXISTS alerts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, symbol TEXT, name TEXT NOT NULL, spec TEXT NOT NULL, state TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, fired REAL, problem TEXT);
+CREATE TABLE IF NOT EXISTS alert_events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id INTEGER, kind TEXT NOT NULL, symbol TEXT, title TEXT NOT NULL, text TEXT NOT NULL,
+  url TEXT, created REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
 """
 
 _ready: set[str] = set()

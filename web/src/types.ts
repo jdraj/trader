@@ -41,6 +41,9 @@ export interface Backtest {
   equity: Point[]; buy_hold: Point[]; drawdown: Point[]; monthly: { month: string; value: number }[]; trades: Trade[]; warnings: string[];
 }
 export interface Automation { id: number; account_id: number; strategy_id: number; name: string; symbol: string; interval: string; active: number; message: string }
+export type AlertSpec = { kind: "price"; side: "above" | "below"; value: number } | { kind: "move"; percent: number } | { kind: "rules"; interval: string; rules: Group; wait_for_close: boolean } | { kind: "news"; words: string };
+export interface Alert { id: number; symbol: string | null; name: string; spec: AlertSpec; text: string; active: boolean; created: number; fired: number | null; problem: string | null; waiting: string | null }
+export interface AlertEvent { id: number; alert_id: number | null; kind: string; symbol: string | null; title: string; text: string; url: string | null; created: number }
 export interface AiProvider { id: string; label: string; stored_in: string | null; model: string | null }
 export interface Level { price: number; label: string }
 export interface TrendLine { t1: number; p1: number; t2: number; p2: number }

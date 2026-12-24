@@ -126,8 +126,17 @@ def with_company(strategy: Strategy, df: pd.DataFrame, symbol: str, interval: st
     if strategy.kind == "python":
         fields = [f for f in company.RATIOS if company.PREFIX + f in strategy.code]
     else:
-        sides = [o for g in (strategy.entry, strategy.exit) for c in g.conditions for o in (c.left, c.right)]
-        fields = sorted({o.name for o in sides if o.kind == "company"})
+        fields = _company_fields(strategy.entry, strategy.exit)
+    return company.attach(df, symbol, interval, fields) if fields else df
+
+
+def _company_fields(*groups: Group) -> list[str]:
+    return sorted({o.name for g in groups for c in g.conditions for o in (c.left, c.right) if o.kind == "company"})
+
+
+def with_group(group: Group, df: pd.DataFrame, symbol: str, interval: str) -> pd.DataFrame:
+    """The same for a single group of rules."""
+    fields = _company_fields(group)
     return company.attach(df, symbol, interval, fields) if fields else df
 
 

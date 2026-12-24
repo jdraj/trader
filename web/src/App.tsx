@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { api } from "./api";
-import { UpdateSign, Welcome } from "./desktop";
+import { desktop, UpdateSign, Welcome } from "./desktop";
+import { AlertEditor, openEvent, useAlertNews } from "./panels/Alerts";
 import { ReviewOrder } from "./panels/Moomoo";
 import { SymbolSearch } from "./panels/SymbolSearch";
 import { attempt, useApp, type View } from "./store";
@@ -8,12 +9,13 @@ import { Button, Icon } from "./ui";
 import ChartView from "./views/ChartView";
 import { Strip } from "./panels/Strip";
 import Accounts from "./views/Accounts";
+import Alerts from "./views/Alerts";
 import News from "./views/News";
 import Settings from "./views/Settings";
 
 const Strategies = lazy(() => import("./views/Strategies"));
 const Research = { markets: lazy(() => import("./views/Markets")), company: lazy(() => import("./views/Company")), screener: lazy(() => import("./views/Screener")) };
-const NAV: [View, string][] = [["markets", "Markets"], ["chart", "Chart"], ["company", "Company"], ["screener", "Screener"], ["news", "Ideas and news"], ["strategies", "Strategies"], ["accounts", "Accounts"], ["settings", "Settings"]];
+const NAV: [View, string][] = [["markets", "Markets"], ["chart", "Chart"], ["company", "Company"], ["screener", "Screener"], ["news", "Ideas and news"], ["strategies", "Strategies"], ["alerts", "Alerts"], ["accounts", "Accounts"], ["settings", "Settings"]];
 
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 5v22M22 5v22" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /><rect x="6.5" y="12" width="7" height="10" rx="2" fill="currentColor" /><rect x="18.5" y="9" width="7" height="10" rx="2" fill="var(--accent)" /></svg>
@@ -21,8 +23,10 @@ const Logo = () => (
 
 export default function App() {
   const s = useApp();
+  useAlertNews();
+  useEffect(() => desktop?.onNotice(openEvent), []);
   useEffect(() => {
-    attempt(async () => { await Promise.all([s.loadAccounts(), s.loadStrategies(), s.loadAi(), s.loadMoomoo(), s.loadWatch(), api("company/figures").then((figures) => s.set({ figures })), api("indicators").then((catalog) => s.set({ catalog }))]); });
+    attempt(async () => { await Promise.all([s.loadAccounts(), s.loadStrategies(), s.loadAi(), s.loadMoomoo(), s.loadWatch(), s.loadAlerts(), api("company/figures").then((figures) => s.set({ figures })), api("indicators").then((catalog) => s.set({ catalog }))]); });
     const timer = setInterval(() => !document.hidden && useApp.getState().loadAccounts().catch(() => {}), 15000);
     const broker = setInterval(() => !document.hidden && useApp.getState().moomoo?.on && useApp.getState().loadMoomoo().catch(() => {}), 20000);
     const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); useApp.getState().set({ searchOpen: "open" }); } };
@@ -34,7 +38,7 @@ export default function App() {
     <div className={`shell ${s.navOpen ? "" : "folded"} ${s.safeColors ? "safe" : ""}`}>
       <nav className="side" aria-label="Main">
         <div className="brand"><Logo /><b>Trader</b></div>
-        {NAV.map(([v, text]) => <button key={v} type="button" aria-label={text} aria-current={s.view === v ? "page" : undefined} onClick={() => s.set({ view: v })}><Icon name={v} size={20} /><span>{text}</span></button>)}
+        {NAV.map(([v, text]) => <button key={v} type="button" aria-label={text} aria-current={s.view === v ? "page" : undefined} onClick={() => s.set({ view: v })}><Icon name={v} size={20} /><span>{text}</span>{v === "alerts" && s.unseen > 0 && <i className="badge" aria-label={`${s.unseen} new`}>{s.unseen > 9 ? "9+" : s.unseen}</i>}</button>)}
         <div className="grow" />
         <UpdateSign />
         <button type="button" aria-label={s.theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => s.set({ theme: s.theme === "dark" ? "light" : "dark" })}><Icon name={s.theme === "dark" ? "sun" : "moon"} size={20} /><span>{s.theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
@@ -48,14 +52,16 @@ export default function App() {
         {(s.view === "markets" || s.view === "company" || s.view === "screener") && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Page /></Suspense>}
         {s.view === "strategies" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Strategies /></Suspense>}
         {s.view === "news" && <News />}
+        {s.view === "alerts" && <Alerts />}
         {s.view === "accounts" && <Accounts />}
         {s.view === "settings" && <Settings />}
       </main>
       <Strip />
       {s.reviewing !== null && <ReviewOrder id={s.reviewing} />}
+      {s.alerting && <AlertEditor />}
       <Welcome />
       {s.searchOpen && <SymbolSearch />}
-      <div className="toasts" role="status" aria-live="polite">{s.toasts.map((t) => <div key={t.id} className={t.bad ? "bad" : ""}><Icon name={t.bad ? "warn" : "check"} size={16} />{t.text}
+      <div className="toasts" role="status" aria-live="polite">{s.toasts.map((t) => <div key={t.id} className={t.bad ? "bad" : ""}><Icon name={t.icon ?? (t.bad ? "warn" : "check")} size={16} />{t.text}
         <button type="button" aria-label="Dismiss" onClick={() => s.set({ toasts: s.toasts.filter((x) => x.id !== t.id) })}><Icon name="close" size={14} /></button></div>)}</div>
     </div>
   );

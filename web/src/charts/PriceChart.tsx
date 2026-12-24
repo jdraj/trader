@@ -4,14 +4,15 @@ import {
 } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chartDate, compact, decimals, price, signedPercent, tone } from "../format";
+import type { Bar } from "../live";
 import type { Mode } from "../store";
 import type { ChartData, Drawings, StudyData } from "../types";
 import { chartOptions, palette } from "./theme";
 
-export interface ChartLine { id: string; price: number; label: string; color: "entry" | "stop" | "target" | "ai" | "level"; onDrag?: (price: number) => void }
+export interface ChartLine { id: string; price: number; label: string; color: "entry" | "stop" | "target" | "ai" | "level" | "alert"; onDrag?: (price: number) => void }
 export interface Marker { time: number; buy: boolean; text: string }
 interface Props {
-  data: ChartData; interval: string; theme: string; safeColors: boolean; lines: ChartLine[]; markers: Marker[]; drawings: Drawings; mode: Mode;
+  data: ChartData; live: Bar | null; interval: string; theme: string; safeColors: boolean; lines: ChartLine[]; markers: Marker[]; drawings: Drawings; mode: Mode;
   onDraw: (d: Drawings) => void; onRemoveStudy: (i: number) => void; labels: Record<string, string>; focusTime?: number | null;
 }
 const T = (n: number) => n as UTCTimestamp;
@@ -99,6 +100,11 @@ export default function PriceChart(p: Props) {
     }
   }, [p.data, shape]);
 
+  useEffect(() => { // the newest price, without drawing everything again
+    const c = chart.current;
+    if (c && p.live && p.live.time >= p.data.times[p.data.times.length - 1]) c.candles.update({ ...p.live, time: T(p.live.time) });
+  }, [p.live, p.data, shape]);
+
   const nearest = (t: number) => { const a = p.data.times; let lo = 0, hi = a.length - 1; if (!a.length || t < a[0]) return -1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= t) lo = m; else hi = m - 1; } return lo; };
 
   useEffect(() => {
@@ -112,7 +118,7 @@ export default function PriceChart(p: Props) {
     const c = chart.current; if (!c) return;
     for (const l of c.lines.values()) c.candles.removePriceLine(l);
     c.lines.clear();
-    const tint = { entry: colors.ink, stop: colors.down, target: colors.up, ai: colors.accent, level: colors.text };
+    const tint = { entry: colors.ink, stop: colors.down, target: colors.up, ai: colors.accent, level: colors.text, alert: colors.series[3] };
     for (const l of p.lines) c.lines.set(l.id, c.candles.createPriceLine({ price: l.price, title: l.label, color: tint[l.color], lineWidth: 1, lineStyle: l.color === "entry" ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true }));
     for (const t of c.trends) c.api.removeSeries(t);
     c.trends = p.drawings.trends.flatMap((t) => {
@@ -146,7 +152,9 @@ export default function PriceChart(p: Props) {
   };
 
   const n = p.data.times.length, i = hover !== null && hover >= 0 && hover < n ? hover : n - 1;
-  const d = p.data, change = i > 0 ? 100 * (d.close[i] / d.close[i - 1] - 1) : null;
+  const d = p.data, added = !!p.live && p.live.time > d.times[n - 1], now = p.live && (added ? hover === null || hover >= n : i === n - 1) ? p.live : null;
+  const shown = now ?? { time: d.times[i], open: d.open[i], high: d.high[i], low: d.low[i], close: d.close[i] }, before = now && added ? d.close[n - 1] : d.close[i - 1];
+  const change = before ? 100 * (shown.close / before - 1) : null;
   let pane = 0;
   const legend = (s: StudyData, index: number) => (
     <div className="study" key={index}><span>{studyLabel(s, p.labels)}</span>
@@ -158,9 +166,9 @@ export default function PriceChart(p: Props) {
       onPointerMove={(e) => { box.current!.style.cursor = grab(top(e)) ? "ns-resize" : ""; }}>
       <div className="chart-box" ref={box} role="img" aria-label={`${d.instrument.name} price chart. Last price ${price(d.close[n - 1])} ${d.instrument.currency}.`} />
       <div className="legend">
-        <div className="ohlc"><time>{chartDate(d.times[i], !["1d", "1wk"].includes(p.interval))}</time>
-          {(["open", "high", "low", "close"] as const).map((k) => <span key={k}>{k[0].toUpperCase()}<b>{price(d[k][i])}</b></span>)}
-          <span>Vol<b>{compact(d.volume[i])}</b></span><span className={tone(change)}>{signedPercent(change)}</span></div>
+        <div className="ohlc"><time>{chartDate(shown.time, !["1d", "1wk"].includes(p.interval))}</time>
+          {(["open", "high", "low", "close"] as const).map((k) => <span key={k}>{k[0].toUpperCase()}<b>{price(shown[k])}</b></span>)}
+          {!(now && added) && <span>Vol<b>{compact(d.volume[i])}</b></span>}<span className={tone(change)}>{signedPercent(change)}</span></div>
         {d.studies.map((s, x) => s.overlay && legend(s, x))}
       </div>
       {d.studies.map((s, x) => { if (s.overlay) return null; pane += 1; return paneTops[pane] === undefined ? null : <div className="legend" key={x} style={{ top: paneTops[pane] + 4 }}>{legend(s, x)}</div>; })}

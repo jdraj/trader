@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, paper, strategies
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, paper, strategies
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -136,6 +136,28 @@ class StartAutomation(Strict):
 class StopAutomation(Strict):
     """Stop a running automation. Open positions stay open."""
     automation_id: int
+
+
+class CreateAlert(Strict):
+    """Set an alert that notifies the user, also when the app's window is closed. Only when they ask to be told about something. Alerts never trade.
+    Give exactly one of price_above, price_below, day_move_percent, rules or news."""
+    symbol: str | None = Field(None, description="Needed for all but news. For news, a watchlist symbol, or leave out")
+    price_above: float | None = Field(None, description="Tells once, when the price reaches this")
+    price_below: float | None = None
+    day_move_percent: float | None = Field(None, description="Moves this much in a day, up or down")
+    rules: Group | None = Field(None, description="Chart rules, as in strategies. Tells each time they become true")
+    interval: Interval = Field("1d", description="Bar size for rules")
+    news: Literal["major", "about_symbol", "words"] | None = Field(None, description="major: anything several outlets report at once")
+    news_words: str = Field("", max_length=100, description="Words that must all appear in the story")
+
+
+class ListAlerts(Strict):
+    """List the user's alerts and what they reported lately."""
+
+
+class DeleteAlert(Strict):
+    """Delete an alert."""
+    alert_id: int
 
 
 class SearchNews(Strict):
@@ -325,6 +347,31 @@ def propose_order(a: ProposeOrder, emit):
     return {"status": "waiting for the user's approval, not sent", **{k: t[k] for k in ("id", "symbol", "side", "type", "qty", "price", "stop_loss", "env")}}
 
 
+def create_alert(a: CreateAlert, emit):
+    given = [k for k in ("price_above", "price_below", "day_move_percent", "rules", "news") if getattr(a, k) is not None]
+    if len(given) != 1:
+        raise TraderError("Give exactly one of price_above, price_below, day_move_percent, rules or news.")
+    if given[0] == "news":
+        if (a.news == "words") != bool(a.news_words) and a.news != "about_symbol" or (a.news == "about_symbol") != bool(a.symbol):
+            raise TraderError("news=words needs news_words, news=about_symbol needs a symbol, and news=major takes neither.")
+        spec = {"kind": "news", "words": a.news_words}
+    elif given[0] == "rules":
+        spec = {"kind": "rules", "interval": a.interval, "rules": a.rules.model_dump()}
+    elif given[0] == "day_move_percent":
+        spec = {"kind": "move", "percent": a.day_move_percent}
+    else:
+        spec = {"kind": "price", "side": given[0].removeprefix("price_"), "value": getattr(a, given[0])}
+    saved = alerts.save(spec, a.symbol)
+    emit({"type": "refresh", "what": "alerts"})
+    return {"alert_id": saved["id"], "tells_when": saved["text"]}
+
+
+def delete_alert(a: DeleteAlert, emit):
+    alerts.delete(a.alert_id)
+    emit({"type": "refresh", "what": "alerts"})
+    return {"ok": True}
+
+
 def _changed(result, emit):
     emit({"type": "refresh", "what": "accounts"})
     return result
@@ -348,6 +395,10 @@ TOOLS = {
     "cancel_simulated_order": (CancelOrder, lambda a, e: _changed(paper.cancel(a.order_id), e)),
     "start_automation": (StartAutomation, lambda a, e: _changed(automation.start(
         a.strategy_id, a.account_id, a.symbol, a.interval), e)),
+    "create_alert": (CreateAlert, create_alert),
+    "list_alerts": (ListAlerts, lambda a, e: {"alerts": [{k: x[k] for k in ("id", "text", "active", "problem")} for x in alerts.listing()],
+                                              "lately": [{k: x[k] for k in ("title", "text", "created")} for x in alerts.events(15)]}),
+    "delete_alert": (DeleteAlert, delete_alert),
     "search_news": (SearchNews, search_news),
     "read_story": (ReadStory, lambda a, e: news.read(a.news_id)),
     "get_betting_odds": (GetOdds, lambda a, e: odds.markets(a.query)[:25]),

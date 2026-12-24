@@ -43,6 +43,7 @@ function onEvent(e: any) {
   if (e.type === "refresh" && e.what === "ideas") s.set({ ideasTurn: s.ideasTurn + 1 });
   else if (e.type === "refresh" && e.what === "notes") s.set({ notesTurn: s.notesTurn + 1 });
   else if (e.type === "refresh" && e.what === "moomoo") s.loadMoomoo().catch(() => {});
+  else if (e.type === "refresh" && e.what === "alerts") s.loadAlerts().catch(() => {});
   else if (e.type === "refresh") (e.what === "accounts" ? s.loadAccounts() : s.loadStrategies()).catch(() => {});
   if (e.type === "backtest") s.set({ backtests: { ...s.backtests, [e.strategy_id]: e.result }, strategyId: e.strategy_id });
   if (e.type === "error") patch({ error: e.error });

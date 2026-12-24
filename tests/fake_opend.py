@@ -18,6 +18,7 @@ class FakeOpenD:
         from moomoo.common.pb import Trd_Common_pb2 as common
         self.common = common
         self.orders, self.positions, self.placed = [], [], []
+        self.quotes, self.asked = {}, 0  # code: price now and at the close before
         self.locked, self.reject, self.lose_reply, self.fill = False, None, False, True
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port, self.clients = self.server.getsockname()[1], []
@@ -53,6 +54,13 @@ class FakeOpenD:
         except (OSError, ValueError):
             pass
 
+    @staticmethod
+    def basic(security, price, before):
+        from moomoo.common.pb import Qot_GetSecuritySnapshot_pb2 as snapshot
+        b = snapshot.SnapshotBasicData(security=security, type=3, isSuspend=False, listTime="1980-12-12", lotSize=1, priceSpread=0.01, updateTime="2024-03-05 10:00:00",
+                                       highPrice=price, openPrice=price, lowPrice=price, lastClosePrice=before, curPrice=price, volume=int(price * 100), turnover=1, turnoverRate=1)
+        return b
+
     def _error(self, rsp, text):
         rsp.retType, rsp.retMsg = -1, text
 
@@ -67,7 +75,15 @@ class FakeOpenD:
             s.accList.add(trdEnv=1, accID=REAL, trdMarketAuthList=[C.TrdMarket_HK, C.TrdMarket_US, C.TrdMarket_MY], accType=2, accStatus=0,
                           uniCardNum="1001000000004321", securityFirm=C.SecurityFirm_FutuMY)
         elif name == "Qot_GetSecuritySnapshot":
-            self._error(rsp, "No right to get the quote")
+            self.asked += 1
+            codes = [x.security.code if hasattr(x, "security") else x.code for x in q.securityList]
+            if any(x.market != 11 for x in q.securityList) or not self.quotes:
+                return self._error(rsp, "No right to get the quote")
+            if any(x not in self.quotes and x != "AAPL" for x in codes):
+                return self._error(rsp, "Unknown stock")
+            for x in q.securityList:
+                price, before = self.quotes[x.code]
+                s.snapshotList.add().basic.MergeFrom(self.basic(x, price, before))
         elif name.startswith("Trd_"):
             if name == "Trd_SubAccPush":
                 return s.SetInParent()

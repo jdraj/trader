@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, market, news, notes, odds, paper, research, strategies, world
+from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, live, market, news, notes, odds, paper, research, strategies, world
 from .ai import chat, passes
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -40,8 +40,10 @@ def seed():
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     seed()
+    alerts.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick), automation.Worker(passes.tick), automation.Worker(brain.tick)]
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick), automation.Worker(passes.tick), automation.Worker(brain.tick),
+               automation.Worker(alerts.tick, every=2), live.Feed()]
     for w in workers:
         w.start()
     yield
@@ -167,6 +169,79 @@ def quote(symbol: str):
     last, prev = float(frame["close"].iloc[-1]), float(frame["close"].iloc[-2]) if len(frame) > 1 else None
     return {"symbol": info.symbol, "price": last, "change_percent": 100 * (last / prev - 1) if prev else None,
             "currency": info.currency, "spark": frame["close"].iloc[-30:].tolist()}
+
+
+class SwitchBody(BaseModel):
+    on: bool
+
+
+class LiveBody(BaseModel):
+    symbols: list[str] = Field(max_length=200)
+
+
+@app.post("/api/live")
+def live_prices(b: LiveBody):
+    return live.snapshot([market.clean_symbol(s) for s in b.symbols])
+
+
+@app.get("/api/live")
+def live_status():
+    return live.status()
+
+
+# ---- Alerts ----
+
+class AlertBody(BaseModel):
+    symbol: str | None = None
+    spec: dict
+
+
+@app.get("/api/alerts")
+def list_alerts():
+    return alerts.listing()
+
+
+@app.post("/api/alerts")
+def create_alert(b: AlertBody):
+    return alerts.save(b.spec, b.symbol)
+
+
+@app.get("/api/alerts/events")
+def alert_events():
+    return alerts.events()
+
+
+@app.delete("/api/alerts/events")
+def clear_events():
+    alerts.clear()
+    return {"ok": True}
+
+
+@app.post("/api/alerts/seen")
+def events_seen():
+    alerts.mark_seen()
+    return {"ok": True}
+
+
+@app.get("/api/alerts/new")
+def new_events(after: int | None = None):
+    return alerts.since(after)
+
+
+@app.put("/api/alerts/{alert_id}")
+def change_alert(alert_id: int, b: AlertBody):
+    return alerts.save(b.spec, b.symbol, alert_id)
+
+
+@app.put("/api/alerts/{alert_id}/on")
+def switch_alert(alert_id: int, b: SwitchBody):
+    return alerts.switch(alert_id, b.on)
+
+
+@app.delete("/api/alerts/{alert_id}")
+def delete_alert(alert_id: int):
+    alerts.delete(alert_id)
+    return {"ok": True}
 
 
 # ---- Strategies and backtests ----
@@ -335,10 +410,6 @@ class SourceBody(BaseModel):
     name: str = Field("", max_length=100)
     url: str = Field(min_length=8, max_length=1000)
     kind: str
-
-
-class SwitchBody(BaseModel):
-    on: bool
 
 
 @app.get("/api/news/sources")

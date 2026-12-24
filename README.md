@@ -14,6 +14,9 @@ one waits for your approval.
 
 If you used Trader before with `run.py`, choose **Bring over my data** on the first start and pick your old folder.
 
+**Closing the window** leaves Trader running next to the clock, so alerts, stop losses and strategies keep working. To quit, right-click its icon
+there. Under **Settings, This app** you can change this, or let Trader start with Windows.
+
 **Updates:** Trader checks for a new version when it starts and every few hours. Click **Download**, then **Restart to update**, under
 **Settings, This app**. You can also check there yourself. Nothing is downloaded until you ask. A downloaded update also installs when
 you close Trader.
@@ -36,6 +39,10 @@ works without a key.
 ## What it does
 
 - **Charts** with indicators, drawing tools, and stop loss and take profit lines you can drag.
+- **Live prices** on the chart, the watchlist and company pages, for US shares, indices, currencies and coins. They come from Moomoo when your
+  account includes them, and from Yahoo otherwise. Simulated market orders fill at them.
+- **Alerts** for a price, a big move in a day, a chart rule such as RSI below 30, news about a company, or major news. They show up as
+  Windows notifications. Alerts never place an order.
 - **Watchlist** you fill by searching, or from ready-made lists such as Forex, Crypto and Bursa Malaysia.
 - **Markets** with a world map of indices, commodities, currencies, bond yields and coins, maps of the S&P 500 and Bursa Malaysia by
   sector, and the Malaysian and US economy.
@@ -110,12 +117,16 @@ be reached or the key expires, the last copy keeps working.
 ## Not built yet
 
 - Options
-- Charts from Moomoo's live prices
+- Strategies that trade on Moomoo
 
 ## Good to know
 
 - Prices come from Yahoo Finance through an unofficial library. They can be delayed, wrong or briefly unavailable, and are
   for personal use.
+- The **Live** dot shows that a price is streaming. Some exchanges, such as Hong Kong and Malaysia, only send free prices about 15 minutes late or
+  not at all. The chart's history always comes from Yahoo.
+- Alerts pause when you quit Trader or the computer sleeps. A price alert then looks back at what it missed. "Major news" means that at least three
+  outlets report the same story, the US central bank publishes a decision, or betting odds jump by 20 points.
 - News loads when you open the page or ask the assistant, at most every 15 minutes. You can add any RSS feed under
   **Ideas and news, News, Sources**. The assistant can't open Google News links or stories behind a paywall, so it only sees
   those headlines.

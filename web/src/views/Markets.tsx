@@ -4,6 +4,7 @@ import { Card, MiniCandles, Treemap, ValueScatter, WorldMap, heat } from "../cha
 import { palette } from "../charts/theme";
 import { Sparkline, TimeChart } from "../charts/viz";
 import { change, compact, day, percent, price, signedPercent, tone, when } from "../format";
+import { useTick } from "../live";
 import { NeedsBrain } from "../panels/Brain";
 import { useApp } from "../store";
 import type { ChartData, Economy, MapShare, MarketMap, Story, World, WorldItem } from "../types";
@@ -19,11 +20,19 @@ const Wait = ({ error, retry }: { error?: string; retry: () => void }) => (error
 
 // ---- Overview ----
 
-const Tile = ({ i, picked, onPick }: { i: WorldItem; picked: string; onPick: (s: string) => void }) => (
-  <button type="button" className="tile" aria-pressed={i.symbol === picked} onClick={() => onPick(i.symbol)}><span>{i.name}</span>
-    <b className={tone(i.change_percent)}>{price(i.price)}</b><small className={tone(i.change_percent)}><span>{change(i.change, i.price)} </span>{signedPercent(i.change_percent)}</small><Sparkline values={i.spark} up={i.change >= 0} /></button>
-);
-function Detail({ item }: { item: WorldItem }) {
+/** The page's own prices are up to a minute old, so the live one goes over them where there is one. */
+function useNow(i: WorldItem): WorldItem {
+  const t = useTick(i.symbol);
+  if (!t || t.change_percent === null) return i;
+  return { ...i, price: t.price, change_percent: t.change_percent, change: t.price - t.price / (1 + t.change_percent / 100) };
+}
+function Tile({ i: item, picked, onPick }: { i: WorldItem; picked: string; onPick: (s: string) => void }) {
+  const i = useNow(item);
+  return <button type="button" className="tile" aria-pressed={i.symbol === picked} onClick={() => onPick(i.symbol)}><span>{i.name}</span>
+    <b className={tone(i.change_percent)}>{price(i.price)}</b><small className={tone(i.change_percent)}><span>{change(i.change, i.price)} </span>{signedPercent(i.change_percent)}</small><Sparkline values={i.spark} up={i.change >= 0} /></button>;
+}
+function Detail({ item: of }: { item: WorldItem }) {
+  const item = useNow(of);
   const theme = useApp((s) => s.theme + s.safeColors);
   const { data, error, reload } = usePolled<ChartData>((s) => api("chart", "POST", { symbol: item.symbol, interval: "1d" }, s), item.symbol);
   const bars = useMemo(() => data?.times.map((time, i) => ({ time, open: data.open[i], high: data.high[i], low: data.low[i], close: data.close[i], volume: data.volume[i] })).slice(-66) ?? [], [data]);
@@ -55,7 +64,7 @@ function Overview() {
     <div className="overview-main">
       <section className="panel world-panel" aria-label="World indices"><WorldMap items={world} picked={item.symbol} onPick={setPicked} /><div className="world-side">{world.map((i) => <Tile key={i.symbol} i={i} picked={item.symbol} onPick={setPicked} />)}</div></section>
       <section className="panel tiles">{data.groups.filter((g) => g.name !== "World indices").map((g) => <div key={g.name}><h2>{g.name}</h2><div>{g.items.map((i) => <Tile key={i.symbol} i={i} picked={item.symbol} onPick={setPicked} />)}</div></div>)}
-        <small className="muted">From Yahoo Finance at {when(data.updated)}. Some exchanges lag 15 minutes or more. Small charts show three months, and changes are against the day before.</small></section>
+        <small className="muted">Live where the exchange allows it, otherwise from Yahoo Finance at {when(data.updated)}. Some exchanges lag 15 minutes or more. Small charts show three months, and changes are against the day before.</small></section>
     </div>
     <div className="overview-side"><Detail item={item} /><Movers /></div>
     <Headlines /></div>;
