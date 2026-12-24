@@ -1,0 +1,46 @@
+name: Refresh the Brain
+on:
+  schedule:
+    - cron: "40 22 * * 1-5"  # 6:40 am in Kuala Lumpur, after the US market closes
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: refresh
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+      - name: Get last night's data
+        run: |
+          mkdir -p data
+          if gh release view data >/dev/null 2>&1; then
+            gh release download data --dir data --clobber
+          else
+            gh release create data --title "Latest data" --notes "Replaced every night. Private: some sources don't allow passing their data on."
+          fi
+      - name: Refresh
+        id: refresh
+        continue-on-error: true
+        run: python -m brain update
+      - name: Publish
+        # The manifest goes last, so a reader never sees it name files that aren't there yet.
+        run: |
+          gh release upload data data/*.parquet data/brief.json --clobber
+          gh release upload data data/manifest.json --clobber
+      - name: Report a source that failed
+        if: steps.refresh.outcome == 'failure'
+        run: |
+          python -c "import json; [print(f'{k}: {v}') for k, v in json.load(open('data/manifest.json'))['last_run']['problems'].items()]"
+          exit 1
