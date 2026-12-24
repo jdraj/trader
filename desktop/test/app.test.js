@@ -1,0 +1,86 @@
+// Drives the real desktop app. Runs it from source, or the installed copy named in TRADER_EXE.
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { _electron } = require("playwright");
+
+const exe = process.env.TRADER_EXE, shots = path.join(__dirname, "..", "release", "screenshots");
+const start = async (userData) => {
+  const app = await _electron.launch({ ...(exe ? { executablePath: exe, args: [] } : { args: [path.join(__dirname, ".."), "--no-sandbox"] }), timeout: 120000, env: { ...process.env, TRADER_USER_DATA: userData } });
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(60000);
+  await page.waitForURL(/127\.0\.0\.1/, { timeout: 120000 });
+  return { app, page };
+};
+const shot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.png`) });
+const call = (page, method, url, body) => page.evaluate(async ([method, url, body]) => {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  return { status: r.status, data: await r.json() };
+}, [method, `/api/${url}`, body]);
+/** Answers the next system dialog, because a test can't click it. */
+const answer = (app, kind, value) => app.evaluate(({ dialog }, [kind, value]) => { dialog[kind] = async (...a) => { globalThis.asked = a.at(-1); return value; }; }, [kind, value]);
+const alive = (url) => fetch(url).then(() => true, () => false);
+
+async function main() {
+  fs.mkdirSync(shots, { recursive: true });
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), "trader-old-")), home = fs.mkdtempSync(path.join(os.tmpdir(), "trader-new-"));
+
+  // A first copy, whose data is brought over to the second one below.
+  let { app, page } = await start(old);
+  await page.getByRole("button", { name: "Start fresh" }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.locator("canvas").first().waitFor();
+  const address = new URL(page.url()).origin;
+  assert.equal((await call(page, "POST", "accounts", { name: "Older account", currency: "USD", cash: 5000 })).status, 200);
+  const chart = await call(page, "POST", "chart", { symbol: "DEMO:TREND", interval: "1d" });
+  assert.ok(chart.data.times.length > 100, "the chart has prices");
+  const made = await call(page, "POST", "strategies", { name: "Python", spec: { kind: "python", code: "def signals(df, ta):\n    return ta.crosses_above(df.close, ta.sma(df, 20)), ta.crosses_below(df.close, ta.sma(df, 20))\n" } });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const test = await call(page, "POST", "backtest", { strategy_id: made.data.id, symbol: "DEMO:TREND", interval: "1d" });
+  assert.equal(test.status, 200, JSON.stringify(test.data)); // the strategy runs in its own Python process
+  await shot(page, "chart");
+  console.log("ok  charts and Python strategies work");
+
+  // Closing asks first when a strategy is running.
+  const account = (await call(page, "GET", "accounts")).data[0].id;
+  assert.equal((await call(page, "POST", "automations", { strategy_id: made.data.id, account_id: account, symbol: "DEMO:TREND", interval: "1d" })).status, 200);
+  await answer(app, "showMessageBox", { response: 1 });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await page.waitForTimeout(1500);
+  assert.match((await app.evaluate(() => globalThis.asked)).detail, /strategy is trading/);
+  assert.ok(await alive(address), "still open after choosing Keep open");
+  await answer(app, "showMessageBox", { response: 0 });
+  const gone = app.waitForEvent("close");
+  await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0].close(), 50); });
+  await gone;
+  assert.equal(await alive(address), false, "the server stops with the window");
+  console.log("ok  closing warns, then stops everything");
+
+  ({ app, page } = await start(home));
+  await shot(page, "welcome");
+  await answer(app, "showOpenDialog", { canceled: false, filePaths: [old] });
+  await page.getByRole("button", { name: "Bring over my data" }).click();
+  await page.waitForFunction(() => fetch("/api/accounts").then((r) => r.json()).then((a) => a.some((x) => x.name === "Older account"), () => false));
+  await page.getByRole("dialog").waitFor({ state: "detached" }); // the page reloads and doesn't ask again
+  await page.locator("canvas").first().waitFor();
+  console.log("ok  data from an older copy comes over");
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByText(/^Trader \d+\.\d+\.\d+$/).waitFor();
+  if (process.platform === "win32") await page.getByRole("button", { name: "Download and install OpenD" }).waitFor();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => document.querySelector(".moomoo-setup").scrollIntoView());
+  await shot(page, "settings");
+  const status = await call(page, "PUT", "moomoo", { on: true });
+  assert.match(status.data.message, /OpenD isn't running/);
+  await answer(app, "showMessageBox", { response: 0 }); // the strategy came over too
+  const last = app.waitForEvent("close");
+  await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0].close(), 50); });
+  await last;
+  if (exe) assert.doesNotMatch(execFileSync("tasklist", { encoding: "utf8" }), /Trader\.exe/);
+  console.log("ok  settings show the version and Moomoo setup");
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

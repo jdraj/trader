@@ -1,0 +1,98 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main, claude/sharp-bardeen-l4yx71]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      # Releases come only from the default branch. Every build gets a higher number, so installed copies can update.
+      RELEASE: ${{ github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+      - name: Test the server
+        timeout-minutes: 6
+        run: |
+          pip install --quiet -r requirements.txt pytest
+          python -u -m pytest -v
+      - name: Build the page
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Test the desktop parts
+        timeout-minutes: 5
+        working-directory: desktop
+        run: npm ci && npm test
+      - name: Bundle Python and the server
+        working-directory: desktop
+        run: python scripts/bundle_server.py
+      - name: Build the installer
+        working-directory: desktop
+        run: |
+          npm version "1.0.${{ github.run_number }}" --no-git-tag-version
+          npm run dist
+      - name: Install it and use it
+        timeout-minutes: 8
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $setup = Get-Item release/Trader-Setup-*.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $env:TRADER_EXE = "$env:LOCALAPPDATA\Programs\Trader\Trader.exe"
+          if (-not (Test-Path $env:TRADER_EXE)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 1; throw 'Not installed where expected' }
+          "TRADER_EXE=$env:TRADER_EXE" >> $env:GITHUB_ENV
+          npm run test:app
+      - name: Update it to a newer version
+        timeout-minutes: 10
+        working-directory: desktop
+        run: |
+          mkdir -p newer
+          npx electron-builder --win --publish never -c.extraMetadata.version=1.1.0 -c.directories.output=newer
+          node test/update.test.js newer
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: desktop/release/screenshots
+      - uses: actions/upload-artifact@v7
+        if: env.RELEASE != 'true'
+        with:
+          name: Trader-Windows-installer
+          path: desktop/release/*.exe
+      # Drafted first, so the installer and the files the updater reads all appear in one step.
+      - name: Publish the release
+        if: env.RELEASE == 'true'
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="1.0.${{ github.run_number }}"
+          test -f release/latest.yml
+          gh release create "v$v" --draft --target "$GITHUB_SHA" --title "Trader $v" --notes "Install with Trader-Setup-$v.exe, or use Check for updates in Trader's settings." \
+            "release/Trader-Setup-$v.exe" "release/Trader-Setup-$v.exe.blockmap" release/latest.yml
+          gh release edit "v$v" --draft=false --latest

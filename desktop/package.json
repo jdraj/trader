@@ -1,0 +1,36 @@
+{
+  "name": "trader-desktop",
+  "productName": "Trader",
+  "version": "1.0.0",
+  "description": "A personal trading workspace",
+  "author": "jdraj",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "python scripts/bundle_server.py",
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always",
+    "test": "node --test test/unit.test.js",
+    "test:app": "node test/app.test.js"
+  },
+  "dependencies": {
+    "7zip-bin": "^5.2.0",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.66.1"
+  },
+  "build": {
+    "appId": "app.jdraj.trader",
+    "files": ["src/**", "package.json", "!node_modules/7zip-bin/{linux,mac}/**", "!node_modules/7zip-bin/win/{arm64,ia32}/**"],
+    "asarUnpack": ["node_modules/7zip-bin/win/**"],
+    "extraResources": [{ "from": "build/server", "to": "server" }],
+    "directories": { "output": "release" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "artifactName": "Trader-Setup-${version}.${ext}" },
+    "publish": [{ "provider": "github", "owner": "jdraj", "repo": "trader", "releaseType": "draft" }]
+  }
+}
