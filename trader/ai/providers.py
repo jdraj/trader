@@ -1,0 +1,186 @@
+"""Adapters for each AI service. A provider turns one request into text events and a finished Turn.
+
+History is kept in the service's own format and only ever appended to, because both services attach
+signed reasoning to replies and reject or ignore it if it is altered.
+"""
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+
+from ..errors import TraderError
+
+MAX_TOKENS = 32_000
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    args: dict
+
+
+@dataclass
+class Turn:
+    message: dict
+    calls: list[ToolCall] = field(default_factory=list)
+    stop: str = "done"  # done, tools, length, refused
+    tokens: dict = field(default_factory=dict)
+
+
+class AnthropicProvider:
+    label = "Anthropic"
+    default_model = "claude-opus-5-6"
+    # Models that can hand a declined request to another model within the same call.
+    FALLBACK = ("claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5")
+
+    def __init__(self, key: str):
+        import anthropic
+        self.sdk = anthropic
+        self.client = anthropic.Anthropic(api_key=key, timeout=300)
+
+    def _explain(self, e) -> TraderError:
+        a = self.sdk
+        if isinstance(e, a.AuthenticationError):
+            return TraderError("Anthropic rejected the API key. Check it in Settings.")
+        if isinstance(e, a.PermissionDeniedError):
+            return TraderError("This Anthropic key isn't allowed to do that. Check its permissions in the Claude Console.")
+        if isinstance(e, a.NotFoundError):
+            return TraderError("Your Anthropic account can't use that model. Choose another in Settings.")
+        if isinstance(e, a.RateLimitError):
+            return TraderError("Anthropic's rate limit was reached. Wait a minute and try again.")
+        if isinstance(e, a.APIStatusError):
+            return TraderError(f"Anthropic returned an error ({e.status_code}): {e.message}")
+        return TraderError("Couldn't reach Anthropic. Check your internet connection.")
+
+    def models(self) -> list[dict]:
+        try:
+            return [{"id": m.id, "name": m.display_name} for m in self.client.models.list()]
+        except self.sdk.APIError as e:
+            raise self._explain(e) from e
+
+    def user(self, text: str) -> dict:
+        return {"role": "user", "content": [{"type": "text", "text": text}]}
+
+    def results(self, items) -> dict:
+        return {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": call.id, "is_error": bad, "content": json.dumps(result, default=str)}
+            for call, result, bad in items]}
+
+    def stream(self, model: str, system: str, tools: list[dict], history: list[dict]) -> Iterator[str | Turn]:
+        extra = {}
+        if model.startswith(self.FALLBACK) and model != "claude-sonnet-5":
+            extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+        try:
+            with self.client.beta.messages.stream(
+                model=model, max_tokens=MAX_TOKENS, system=system, messages=history,
+                cache_control={"type": "ephemeral"},
+                tools=[{"name": t["name"], "description": t["description"], "input_schema": t["schema"]} for t in tools],
+                **extra,
+            ) as stream:
+                yield from stream.text_stream
+                final = stream.get_final_message()
+        except self.sdk.APIError as e:
+            raise self._explain(e) from e
+        stop = {"tool_use": "tools", "max_tokens": "length", "model_context_window_exceeded": "length",
+                "refusal": "refused"}.get(final.stop_reason, "done")
+        content = [b.model_dump(mode="json", exclude_unset=True, by_alias=True) for b in final.content]
+        for block in content:
+            block.pop("parsed_output", None)  # added by the SDK, not accepted back
+        yield Turn(
+            message={"role": "assistant", "content": content},
+            calls=[ToolCall(b.id, b.name, dict(b.input)) for b in final.content if b.type == "tool_use"],
+            stop=stop,
+            tokens={"input": final.usage.input_tokens + (final.usage.cache_read_input_tokens or 0)
+                    + (final.usage.cache_creation_input_tokens or 0), "output": final.usage.output_tokens})
+
+
+class GeminiProvider:
+    label = "Google Gemini"
+    default_model = None  # chosen from the models the key can use
+
+    def __init__(self, key: str):
+        from google import genai
+        from google.genai import errors, types
+        self.types, self.errors = types, errors
+        self.client = genai.Client(api_key=key, vertexai=False, http_options=types.HttpOptions(timeout=300_000))
+
+    def _explain(self, e) -> TraderError:
+        code, message = getattr(e, "code", None), getattr(e, "message", None) or str(e)
+        if code in (401, 403) or "API key" in message:
+            return TraderError("Google rejected the API key. Check it in Settings.")
+        if code == 404:
+            return TraderError("Your Gemini key can't use that model. Choose another in Settings.")
+        if code == 429:
+            return TraderError("Gemini's rate limit or quota was reached. Wait a while, or check your quota in Google AI Studio.")
+        return TraderError(f"Gemini returned an error ({code}): {message}")
+
+    def _guard(self, fn):
+        import httpx
+        try:
+            return fn()
+        except self.errors.APIError as e:
+            raise self._explain(e) from e
+        except httpx.HTTPError as e:
+            raise TraderError("Couldn't reach Gemini. Check your internet connection.") from e
+
+    def models(self) -> list[dict]:
+        found = self._guard(lambda: list(self.client.models.list()))
+        skip = ("embedding", "image", "tts", "audio", "live", "robotics", "computer-use")
+        return [{"id": m.name.removeprefix("models/"), "name": m.display_name or m.name}
+                for m in found if "generateContent" in (m.supported_actions or [])
+                and "gemini" in m.name and not any(s in m.name for s in skip)]
+
+    def user(self, text: str) -> dict:
+        return {"role": "user", "parts": [{"text": text}]}
+
+    def results(self, items) -> dict:
+        parts = []
+        for call, result, bad in items:
+            body = json.loads(json.dumps(result, default=str))
+            response = {"name": call.name, "response": body if bad else {"result": body}}
+            if call.id:
+                response["id"] = call.id
+            parts.append({"function_response": response})
+        return {"role": "user", "parts": parts}
+
+    def stream(self, model, system, tools, history):
+        t = self.types
+        config = t.GenerateContentConfig(
+            system_instruction=system, max_output_tokens=MAX_TOKENS,
+            tools=[t.Tool(function_declarations=[
+                t.FunctionDeclaration(name=x["name"], description=x["description"], parameters_json_schema=x["schema"])
+                for x in tools])],
+            automatic_function_calling=t.AutomaticFunctionCallingConfig(disable=True))
+        contents = [t.Content.model_validate(m) for m in history]
+        parts, finish, usage, blocked = [], None, None, False
+        chunks = self._guard(lambda: iter(self.client.models.generate_content_stream(
+            model=model, contents=contents, config=config)))
+        while (chunk := self._guard(lambda: next(chunks, None))) is not None:
+            usage = chunk.usage_metadata or usage
+            if chunk.prompt_feedback and chunk.prompt_feedback.block_reason:
+                blocked = True
+            for candidate in (chunk.candidates or [])[:1]:
+                finish = candidate.finish_reason or finish
+                for part in (candidate.content.parts if candidate.content else None) or []:
+                    parts.append(part)
+                    if part.text and not part.thought:
+                        yield part.text
+        calls = [ToolCall(p.function_call.id or "", p.function_call.name, dict(p.function_call.args or {}))
+                 for p in parts if p.function_call]
+        reason = finish.name if finish else ""
+        if blocked or reason in ("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"):
+            stop = "refused"
+        elif reason == "MAX_TOKENS":
+            stop = "length"
+        elif reason in ("MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL") or not parts:
+            raise TraderError("Gemini's reply was incomplete. Try again.")
+        else:
+            stop = "tools" if calls else "done"
+        yield Turn(
+            message=t.Content(role="model", parts=parts).model_dump(mode="json", exclude_none=True),
+            calls=calls, stop=stop,
+            tokens={"input": (usage.prompt_token_count or 0) if usage else 0,
+                    "output": ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)) if usage else 0})
+
+
+PROVIDERS = {"anthropic": AnthropicProvider, "gemini": GeminiProvider}

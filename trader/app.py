@@ -1,0 +1,392 @@
+"""Local web server: the API plus the built interface. Only listens on, and only answers, this computer."""
+import json
+import logging
+import math
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import automation, backtest, db, indicators, keys, market, paper, strategies
+from .ai import chat
+from .errors import TraderError
+from .strategy import COST_PRESETS, Costs, default_costs
+
+log = logging.getLogger("trader")
+STATIC = Path(__file__).resolve().parent / "static"
+LOCAL = {"127.0.0.1", "localhost"}
+DEFAULT_WATCHLIST = [("SPY", "S&P 500 ETF"), ("AAPL", "Apple"), ("NVDA", "NVIDIA"), ("1155.KL", "Maybank"),
+                     ("0700.HK", "Tencent"), ("BTC-USD", "Bitcoin"), ("MYR=X", "US dollar in ringgit"),
+                     ("DEMO:TREND", "Demo, steady trend")]
+
+
+def seed():
+    if db.get_setting("seeded"):
+        return
+    with db.connect() as c:
+        c.executemany("INSERT OR IGNORE INTO watchlist VALUES(?,?,?)",
+                      [(s, n, i) for i, (s, n) in enumerate(DEFAULT_WATCHLIST)])
+    if not paper.accounts():
+        paper.create_account("Practice", "USD", 10_000)
+    db.set_setting("seeded", True)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    seed()
+    worker = automation.Worker()
+    worker.start()
+    yield
+    worker.stop()
+
+
+app = FastAPI(title="Trader", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def only_this_computer(request: Request, call_next):
+    """Stops other websites open in the same browser from reaching this server, which can run code."""
+    host = request.headers.get("host", "")
+    origin = request.headers.get("origin")
+    name = urlsplit(f"//{host}").hostname
+    if name not in LOCAL or (origin and urlsplit(origin).netloc != host) \
+            or request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+        return JSONResponse({"error": "This app only answers its own page on this computer."}, 403)
+    return await call_next(request)
+
+
+@app.exception_handler(TraderError)
+async def known_problem(_, e: TraderError):
+    return JSONResponse({"error": str(e)}, 400)
+
+
+@app.exception_handler(RequestValidationError)
+async def bad_request(_, e: RequestValidationError):
+    first = e.errors()[0]
+    where = " ".join(str(x) for x in first["loc"][1:])
+    return JSONResponse({"error": f"{where}: {first['msg'].removeprefix('Value error, ')}".strip(": ")}, 422)
+
+
+# ---- Market ----
+
+class IndicatorSpec(BaseModel):
+    name: str
+    params: dict = Field(default_factory=dict)
+
+
+class ChartRequest(BaseModel):
+    symbol: str
+    interval: str
+    indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=12)
+
+
+@app.post("/api/chart")
+def chart(r: ChartRequest):
+    frame, info = market.candles(r.symbol, r.interval)
+    full, frame = frame, frame.iloc[-6000:]
+    times = market.chart_times(frame.index).tolist()
+    studies = []
+    for item in r.indicators:
+        lines = indicators.compute(full, item.name, item.params)
+        studies.append({"name": item.name, "params": indicators.clean_params(item.name, item.params),
+                        "overlay": indicators.CATALOG[item.name][4],
+                        "lines": {k: [None if math.isnan(v) else v for v in s.iloc[-6000:].tolist()] for k, s in lines.items()}})
+    return {"instrument": info.as_dict(), "times": times, "studies": studies,
+            **{k: frame[k].tolist() for k in market.COLUMNS}}
+
+
+@app.get("/api/search")
+def search(q: str):
+    return market.search(q)
+
+
+@app.get("/api/indicators")
+def indicator_catalog():
+    return indicators.catalog()
+
+
+@app.get("/api/watchlist")
+def watchlist():
+    return db.rows("SELECT symbol,name FROM watchlist ORDER BY position")
+
+
+class WatchItem(BaseModel):
+    symbol: str
+    name: str = ""
+
+
+@app.put("/api/watchlist")
+def add_watch(w: WatchItem):
+    symbol = market.clean_symbol(w.symbol)
+    db.run("INSERT OR IGNORE INTO watchlist VALUES(?,?,(SELECT COALESCE(MAX(position),0)+1 FROM watchlist))",
+           (symbol, w.name[:100] or symbol))
+    return watchlist()
+
+
+@app.delete("/api/watchlist")
+def remove_watch(symbol: str):
+    db.run("DELETE FROM watchlist WHERE symbol=?", (symbol,))
+    return watchlist()
+
+
+@app.get("/api/quote")
+def quote(symbol: str):
+    frame, info = market.candles(symbol, "1d")
+    last, prev = float(frame["close"].iloc[-1]), float(frame["close"].iloc[-2]) if len(frame) > 1 else None
+    return {"symbol": info.symbol, "price": last, "change_percent": 100 * (last / prev - 1) if prev else None,
+            "currency": info.currency, "spark": frame["close"].iloc[-30:].tolist()}
+
+
+# ---- Strategies and backtests ----
+
+class StrategyBody(BaseModel):
+    name: str
+    spec: dict
+
+
+@app.get("/api/strategies")
+def list_strategies():
+    return strategies.all_strategies()
+
+
+@app.post("/api/strategies")
+def create_strategy(b: StrategyBody):
+    return strategies.save(b.name, strategies.parse(b.spec), "you")
+
+
+@app.put("/api/strategies/{strategy_id}")
+def update_strategy(strategy_id: int, b: StrategyBody):
+    return strategies.save(b.name, strategies.parse(b.spec), "you", strategy_id)
+
+
+@app.delete("/api/strategies/{strategy_id}")
+def delete_strategy(strategy_id: int):
+    strategies.delete(strategy_id)
+    return {"ok": True}
+
+
+class BacktestBody(BaseModel):
+    strategy_id: int
+    symbol: str
+    interval: str
+    start: str | None = None
+    end: str | None = None
+    cash: float = 10_000
+    costs: Costs | None = None
+    holdout_percent: float = 30
+
+
+@app.post("/api/backtest")
+def run_backtest(b: BacktestBody):
+    _, spec = strategies.runnable(b.strategy_id)
+    return backtest.run(spec, b.symbol, b.interval, b.cash, b.costs, b.start or None, b.end or None, b.holdout_percent)
+
+
+# ---- Simulation accounts ----
+
+class AccountBody(BaseModel):
+    name: str
+    currency: str = "USD"
+    cash: float = 10_000
+    costs: Costs | None = None
+
+
+class OrderBody(BaseModel):
+    symbol: str
+    side: Literal["buy", "sell"]
+    type: Literal["market", "limit", "stop"] = "market"
+    qty: float
+    price: float | None = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
+
+
+class ProtectBody(BaseModel):
+    symbol: str
+    stop_loss: float | None = None
+    take_profit: float | None = None
+
+
+@app.get("/api/costs")
+def cost_presets():
+    return {**{k: v.model_dump() for k, v in COST_PRESETS.items()}, "other": default_costs("").model_dump()}
+
+
+@app.get("/api/accounts")
+def list_accounts():
+    return paper.accounts()
+
+
+@app.post("/api/accounts")
+def create_account(b: AccountBody):
+    return paper.create_account(b.name, b.currency, b.cash, b.costs)
+
+
+@app.delete("/api/accounts/{account_id}")
+def delete_account(account_id: int):
+    paper.delete_account(account_id)
+    return {"ok": True}
+
+
+@app.post("/api/accounts/{account_id}/reset")
+def reset_account(account_id: int):
+    return paper.reset_account(account_id)
+
+
+@app.get("/api/accounts/{account_id}/orders")
+def list_orders(account_id: int):
+    return paper.orders(account_id)
+
+
+@app.get("/api/accounts/{account_id}/history")
+def account_history(account_id: int):
+    return paper.history(account_id)
+
+
+@app.post("/api/accounts/{account_id}/orders")
+def place_order(account_id: int, b: OrderBody):
+    return paper.place(account_id, b.symbol, b.side, b.type, b.qty, b.price, b.stop_loss, b.take_profit)
+
+
+@app.post("/api/accounts/{account_id}/close")
+def close_position(account_id: int, b: WatchItem):
+    return paper.close_position(account_id, b.symbol)
+
+
+@app.post("/api/accounts/{account_id}/protect")
+def protect(account_id: int, b: ProtectBody):
+    return paper.protect(account_id, b.symbol, b.stop_loss, b.take_profit)
+
+
+@app.delete("/api/orders/{order_id}")
+def cancel_order(order_id: int):
+    return paper.cancel(order_id)
+
+
+class AutomationBody(BaseModel):
+    strategy_id: int
+    account_id: int
+    symbol: str
+    interval: str
+
+
+@app.get("/api/automations")
+def list_automations():
+    return automation.listing()
+
+
+@app.post("/api/automations")
+def start_automation(b: AutomationBody):
+    return automation.start(b.strategy_id, b.account_id, b.symbol, b.interval)
+
+
+@app.delete("/api/automations")
+def stop_automations(id: int | None = None):
+    return {"stopped": automation.stop(id)}
+
+
+# ---- AI ----
+
+class KeyBody(BaseModel):
+    key: str = Field(min_length=10, max_length=500)
+
+
+class ModelBody(BaseModel):
+    model: str = Field(min_length=1, max_length=200)
+
+
+class ChatBody(BaseModel):
+    text: str = Field(max_length=50_000)
+    provider: str
+    chat_id: int | None = None
+    screen: dict = Field(default_factory=dict)
+
+
+@app.get("/api/ai")
+def ai_status():
+    return [{"id": p, "label": c.label, "stored_in": keys.where(p),
+             "model": db.get_setting(f"model_{p}") or c.default_model} for p, c in chat.PROVIDERS.items()]
+
+
+def _known(provider: str):
+    if provider not in chat.PROVIDERS:
+        raise TraderError("Choose Anthropic or Gemini.")
+
+
+@app.put("/api/ai/{provider}/key")
+def save_key(provider: str, b: KeyBody):
+    _known(provider)
+    key = b.key.strip()
+    models = chat.PROVIDERS[provider](key).models()  # proves the key works before saving it
+    keys.save(provider, key)
+    current = db.get_setting(f"model_{provider}") or chat.PROVIDERS[provider].default_model
+    ids = [m["id"] for m in models]
+    if ids and current not in ids:
+        latest = [i for i in ids if "pro" in i and "latest" in i] or [i for i in ids if "latest" in i] or ids
+        db.set_setting(f"model_{provider}", latest[0])
+    return ai_status()
+
+
+@app.delete("/api/ai/{provider}/key")
+def remove_key(provider: str):
+    _known(provider)
+    keys.remove(provider)
+    return ai_status()
+
+
+@app.get("/api/ai/{provider}/models")
+def list_models(provider: str):
+    return chat.provider_for(provider).models()
+
+
+@app.put("/api/ai/{provider}/model")
+def set_model(provider: str, b: ModelBody):
+    _known(provider)
+    db.set_setting(f"model_{provider}", b.model)
+    return ai_status()
+
+
+@app.get("/api/chats")
+def list_chats():
+    return chat.chats()
+
+
+@app.get("/api/chats/{chat_id}")
+def get_chat(chat_id: int):
+    c = chat.get(chat_id)
+    return {k: c[k] for k in ("id", "title", "provider", "view")}
+
+
+@app.delete("/api/chats/{chat_id}")
+def delete_chat(chat_id: int):
+    db.run("DELETE FROM chats WHERE id=?", (chat_id,))
+    return {"ok": True}
+
+
+@app.post("/api/chat")
+def send_chat(b: ChatBody):
+    def lines():
+        try:
+            for event in chat.send(b.text, b.provider, b.chat_id, b.screen):
+                yield json.dumps(event, default=str) + "\n"
+        except TraderError as e:
+            yield json.dumps({"type": "error", "error": str(e)}) + "\n"
+        except Exception as e:
+            log.exception("Chat failed")
+            yield json.dumps({"type": "error", "error": f"The assistant hit an unexpected problem ({type(e).__name__}). "
+                                                        "Details are in the app's window."}) + "\n"
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+if STATIC.exists():
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
+
+    @app.get("/")
+    def home():
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})

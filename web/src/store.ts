@@ -1,0 +1,61 @@
+import { create } from "zustand";
+import { api } from "./api";
+import type { Account, AiProvider, Backtest, CatalogItem, Drawings, Level, Strategy, Study, Trade } from "./types";
+
+export type View = "chart" | "strategies" | "accounts" | "settings";
+export type Mode = "none" | "level" | "trend";
+export const INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "Day"], ["1wk", "Week"]] as const;
+
+const saved = <T,>(key: string, fallback: T): T => {
+  try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
+};
+const keep = (key: string, v: unknown) => localStorage.setItem(key, JSON.stringify(v));
+
+interface Toast { id: number; text: string; bad?: boolean }
+interface State {
+  view: View; theme: "dark" | "light"; safeColors: boolean; navOpen: boolean; watchOpen: boolean; side: "order" | "assistant"; sideOpen: boolean;
+  symbol: string; interval: string; studies: Study[]; mode: Mode;
+  drawings: Record<string, Drawings>; aiLevels: Record<string, Level[]>;
+  shownTrades: { symbol: string; interval: string; name: string; trades: Trade[] } | null;
+  accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
+  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: boolean; ordersTurn: number;
+  set: (p: Partial<State>) => void;
+  toast: (text: string, bad?: boolean) => void;
+  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>;
+  draw: (symbol: string, d: Drawings) => void;
+}
+const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "symbol", "interval", "studies", "accountId", "drawings"] as const;
+
+export const useApp = create<State>((set, get) => ({
+  view: saved("view", "chart"), theme: (localStorage.getItem("theme") as "dark") || "dark", safeColors: saved("safeColors", false),
+  navOpen: saved("navOpen", false), watchOpen: saved("watchOpen", true), side: saved("side", "assistant"), sideOpen: saved("sideOpen", true),
+  symbol: saved("symbol", "DEMO:TREND"), interval: saved("interval", "1d"), mode: "none",
+  studies: saved("studies", [{ name: "ema", params: { length: 20, source: "close" } }, { name: "rsi", params: { length: 14, source: "close" } }]),
+  drawings: saved("drawings", {}), aiLevels: {}, shownTrades: null,
+  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, ordersTurn: 0,
+  set: (p) => {
+    set(p);
+    for (const k of PERSIST) if (k in p) keep(k, p[k]);
+    if (p.theme) { localStorage.setItem("theme", p.theme); document.documentElement.dataset.theme = p.theme; }
+  },
+  toast: (text, bad) => {
+    const id = Date.now() + Math.random();
+    set({ toasts: [...get().toasts, { id, text, bad }] });
+    setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), bad ? 8000 : 4000);
+  },
+  loadAccounts: async () => {
+    const accounts = await api<Account[]>("accounts");
+    const id = get().accountId;
+    set({ accounts, ordersTurn: get().ordersTurn + 1 });
+    if (!accounts.some((a) => a.id === id)) get().set({ accountId: accounts[0]?.id ?? null });
+  },
+  loadStrategies: async () => set({ strategies: await api("strategies") }),
+  loadAi: async () => set({ ai: await api("ai") }),
+  draw: (symbol, d) => get().set({ drawings: { ...get().drawings, [symbol]: d } }),
+}));
+
+/** Runs an action and shows its error as a message instead of failing silently. */
+export async function attempt<T>(fn: () => Promise<T>, done?: string): Promise<T | undefined> {
+  const { toast } = useApp.getState();
+  try { const r = await fn(); if (done) toast(done); return r; } catch (e) { toast((e as Error).message, true); }
+}

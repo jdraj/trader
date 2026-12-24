@@ -1,0 +1,46 @@
+import { lazy, Suspense, useEffect } from "react";
+import { api } from "./api";
+import { SymbolSearch } from "./panels/SymbolSearch";
+import { attempt, useApp, type View } from "./store";
+import { Icon } from "./ui";
+import ChartView from "./views/ChartView";
+import Accounts from "./views/Accounts";
+import Settings from "./views/Settings";
+
+const Strategies = lazy(() => import("./views/Strategies"));
+const NAV: [View, string][] = [["chart", "Chart"], ["strategies", "Strategies"], ["accounts", "Accounts"], ["settings", "Settings"]];
+
+const Logo = () => (
+  <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 5v22M22 5v22" stroke="#f5f2e8" strokeWidth="2" strokeLinecap="round" /><rect x="6.5" y="12" width="7" height="10" rx="2" fill="#f5f2e8" /><rect x="18.5" y="9" width="7" height="10" rx="2" fill="#d8b477" /></svg>
+);
+
+export default function App() {
+  const s = useApp();
+  useEffect(() => {
+    attempt(async () => { await Promise.all([s.loadAccounts(), s.loadStrategies(), s.loadAi(), api("indicators").then((catalog) => s.set({ catalog }))]); });
+    const timer = setInterval(() => !document.hidden && useApp.getState().loadAccounts().catch(() => {}), 15000);
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); useApp.getState().set({ searchOpen: true }); } };
+    addEventListener("keydown", key);
+    return () => { clearInterval(timer); removeEventListener("keydown", key); };
+  }, []);
+  return (
+    <div className={`shell ${s.navOpen ? "" : "folded"} ${s.safeColors ? "safe" : ""}`}>
+      <nav className="side" aria-label="Main">
+        <div className="brand"><Logo /><b>Trader</b></div>
+        {NAV.map(([v, text]) => <button key={v} type="button" aria-label={text} aria-current={s.view === v ? "page" : undefined} onClick={() => s.set({ view: v })}><Icon name={v} size={20} /><span>{text}</span></button>)}
+        <div className="grow" />
+        <button type="button" aria-label={s.theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => s.set({ theme: s.theme === "dark" ? "light" : "dark" })}><Icon name={s.theme === "dark" ? "sun" : "moon"} size={20} /><span>{s.theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
+        <button type="button" aria-label={s.navOpen ? "Fold menu" : "Open menu"} aria-expanded={s.navOpen} onClick={() => s.set({ navOpen: !s.navOpen })}><Icon name="fold" size={20} /><span>{s.navOpen ? "Fold menu" : "Open menu"}</span></button>
+      </nav>
+      <main>
+        {s.view === "chart" && <ChartView />}
+        {s.view === "strategies" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Strategies /></Suspense>}
+        {s.view === "accounts" && <Accounts />}
+        {s.view === "settings" && <Settings />}
+      </main>
+      {s.searchOpen && <SymbolSearch />}
+      <div className="toasts" role="status" aria-live="polite">{s.toasts.map((t) => <div key={t.id} className={t.bad ? "bad" : ""}><Icon name={t.bad ? "warn" : "check"} size={16} />{t.text}
+        <button type="button" aria-label="Dismiss" onClick={() => s.set({ toasts: s.toasts.filter((x) => x.id !== t.id) })}><Icon name="close" size={14} /></button></div>)}</div>
+    </div>
+  );
+}

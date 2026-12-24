@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { api } from "../api";
+import { attempt, useApp } from "../store";
+import { Button, Icon, Segmented } from "../ui";
+
+interface Step { name: string; failed?: boolean; detail?: string | null; running?: boolean }
+interface Message { role: "you" | "ai"; text: string; steps?: Step[]; note?: string; error?: string }
+interface Chat { id: number; title: string; provider: string; updated: number }
+const STEP: Record<string, string> = {
+  search_symbols: "Searched symbols", get_prices: "Read prices", update_chart: "Updated the chart", list_strategies: "Read your strategies", save_rule_strategy: "Saved a strategy",
+  save_python_strategy: "Wrote a Python strategy", run_backtest: "Ran a backtest", list_simulation_accounts: "Checked accounts", create_simulation_account: "Created an account",
+  place_simulated_order: "Placed a simulated order", set_simulated_protection: "Set stop loss and take profit", close_simulated_position: "Closed a position", cancel_simulated_order: "Cancelled an order",
+  start_automation: "Started an automation", stop_automation: "Stopped an automation",
+};
+const IDEAS = ["What stands out on this chart? Mark the key levels.", "Build a strategy that buys dips in an uptrend, then test it here.", "Suggest a trade here with a stop loss and take profit, risking 1%.", "How are my simulation accounts doing?"];
+
+// Kept outside the component so a reply keeps arriving when you switch screens.
+let memory: { chatId: number | null; messages: Message[]; provider: string | null } = { chatId: null, messages: [], provider: null };
+let running: AbortController | null = null;
+const listeners = new Set<() => void>();
+const push = () => listeners.forEach((f) => f());
+const last = () => memory.messages[memory.messages.length - 1];
+const patch = (p: Partial<Message>) => { memory.messages = [...memory.messages.slice(0, -1), { ...last(), ...p }]; push(); };
+
+function onEvent(e: any) {
+  const s = useApp.getState();
+  if (e.type === "chat") { memory.chatId = e.id; memory.provider = e.provider; }
+  if (e.type === "text") patch({ text: last().text + e.text });
+  if (e.type === "tool") {
+    const steps = last().steps ?? [];
+    patch({ steps: e.state === "running" ? [...steps, { name: e.name, running: true }] : [...steps.filter((x) => !x.running), { name: e.name, failed: e.failed, detail: e.detail }] });
+  }
+  if (e.type === "chart") {
+    const c = e.change, symbol = c.symbol ?? s.symbol;
+    s.set({ symbol, interval: c.interval ?? s.interval, studies: c.indicators ?? s.studies, ...(c.lines && { aiLevels: { ...s.aiLevels, [symbol]: c.lines } }) });
+  }
+  if (e.type === "refresh") (e.what === "accounts" ? s.loadAccounts() : s.loadStrategies()).catch(() => {});
+  if (e.type === "backtest") s.set({ backtests: { ...s.backtests, [e.strategy_id]: e.result }, strategyId: e.strategy_id });
+  if (e.type === "error") patch({ error: e.error });
+  if (e.type === "done") patch({ note: e.note ?? undefined });
+}
+
+async function send(text: string, provider: string) {
+  const s = useApp.getState();
+  memory.messages = [...memory.messages, { role: "you", text }, { role: "ai", text: "", steps: [] }];
+  running = new AbortController(); push();
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, signal: running.signal, body: JSON.stringify({ text, provider, chat_id: memory.chatId, screen: { open_page: s.view, symbol: s.symbol, interval: s.interval, chart_indicators: s.studies, selected_account_id: s.accountId, selected_strategy_id: s.strategyId } }) });
+    if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? "The assistant didn't answer.");
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let rest = ""; ;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const lines = (rest + value).split("\n"); rest = lines.pop()!;
+      lines.filter(Boolean).forEach((l) => onEvent(JSON.parse(l)));
+    }
+  } catch (e) { patch((e as Error).name === "AbortError" ? { note: "Stopped." } : { error: (e as Error).message }); }
+  patch({ steps: last().steps?.filter((x) => !x.running) });
+  running = null; push();
+}
+
+export function Assistant() {
+  const s = useApp(), [, render] = useState(0), [text, setText] = useState(""), [chats, setChats] = useState<Chat[] | null>(null);
+  const end = useRef<HTMLDivElement>(null), area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const f = () => render((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
+  const ready = s.ai.filter((a) => a.stored_in);
+  const provider = memory.provider ?? ready[0]?.id;
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [memory.messages.length, last()?.text, last()?.steps?.length]);
+  useEffect(() => { if (area.current) { area.current.style.height = "auto"; area.current.style.height = `${Math.min(area.current.scrollHeight, 160)}px`; } }, [text]);
+  const go = (t: string) => { if (t.trim() && !running && provider) { setText(""); send(t.trim(), provider); } };
+  const fresh = () => { if (running) return; memory = { chatId: null, messages: [], provider: null }; setChats(null); push(); };
+  const open = (c: Chat) => attempt(async () => { const r = await api(`chats/${c.id}`); memory = { chatId: c.id, messages: r.view, provider: r.provider }; setChats(null); push(); });
+  if (!ready.length) return (
+    <div className="empty tall"><Icon name="spark" size={28} /><h3>Connect an AI to use the assistant</h3><p>Add your own Anthropic or Gemini API key. It can then read charts, build and test strategies, and trade in simulation.</p><Button kind="primary" onClick={() => s.set({ view: "settings" })}>Add an API key</Button></div>
+  );
+  return (
+    <div className="assistant">
+      <div className="assistant-bar">
+        {memory.chatId || memory.messages.length ? <span className="muted">{s.ai.find((a) => a.id === provider)?.label}</span>
+          : ready.length > 1 ? <Segmented small label="AI provider" value={provider!} onChange={(v) => { memory.provider = v; push(); }} options={ready.map((a) => [a.id, a.label.replace("Google ", "")])} /> : <span className="muted">{ready[0].label}</span>}
+        <span className="grow" /><Button kind="ghost" small icon="history" aria-label="Past conversations" aria-pressed={!!chats} disabled={!!running} onClick={() => (chats ? setChats(null) : attempt(async () => setChats(await api("chats"))))} />
+        <Button kind="ghost" small icon="plus" aria-label="New conversation" disabled={!!running} onClick={fresh} />
+      </div>
+      {chats ? <ul className="chat-list">{chats.map((c) => <li key={c.id}><button type="button" onClick={() => open(c)}>{c.title}</button><Button kind="ghost" small icon="trash" aria-label={`Delete ${c.title}`} onClick={() => attempt(async () => { await api(`chats/${c.id}`, "DELETE"); if (memory.chatId === c.id) fresh(); setChats(await api("chats")); })} /></li>)}{!chats.length && <li className="empty">No past conversations.</li>}</ul>
+        : <div className="messages">
+          {!memory.messages.length && <div className="ideas"><h3>What would you like to do?</h3>{IDEAS.map((x) => <button key={x} type="button" onClick={() => go(x)}>{x}</button>)}</div>}
+          {memory.messages.map((m, i) => m.role === "you" ? <div key={i} className="you">{m.text}</div> : (
+            <div key={i} className="ai">
+              {!!m.steps?.length && <ul className="steps">{m.steps.map((x, n) => <li key={n} className={x.failed ? "failed" : ""} title={x.detail ?? undefined}>{x.running ? <span className="spinner" /> : <Icon name={x.failed ? "warn" : "check"} size={13} />}{STEP[x.name] ?? x.name}{x.failed && ": didn't work"}</li>)}</ul>}
+              {m.text && <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}>{m.text}</Markdown>}
+              {running && i === memory.messages.length - 1 && !m.text && !m.steps?.some((x) => x.running) && <span className="thinking">Thinking</span>}
+              {m.note && <p className="muted">{m.note}</p>}{m.error && <p className="error" role="alert">{m.error}</p>}
+            </div>))}<div ref={end} /></div>}
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); go(text); }}>
+        <textarea ref={area} rows={1} value={text} placeholder={`Ask about ${s.symbol}`} aria-label="Message the assistant" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(text); } }} />
+        {running ? <Button kind="soft" icon="stop" aria-label="Stop" onClick={() => running?.abort()} /> : <Button type="submit" kind="primary" icon="send" aria-label="Send" disabled={!text.trim()} />}
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,152 @@
+"""Runs the real Anthropic and Gemini SDKs against local stand-ins for their servers."""
+import json
+import os
+import stat
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from fastapi.testclient import TestClient
+
+from trader import db, keys, paper
+from trader.ai import chat
+from trader.app import app
+from trader.errors import TraderError
+
+
+class Server:
+    def __init__(self):
+        self.requests, self.replies = [], []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append((self.path, dict(self.headers), body))
+                status, kind, text = outer.replies.pop(0)
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(text.encode())))
+                self.end_headers()
+                self.wfile.write(text.encode())
+
+            def log_message(self, *a): pass
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.http.server_port}"
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def server(monkeypatch):
+    s = Server()
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", s.url)
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", s.url)
+    yield s
+    s.http.shutdown()
+
+
+def claude(blocks, stop):
+    ev = [("message_start", {"message": {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 1}}})]
+    for i, b in enumerate(blocks):
+        if b["type"] == "text":
+            start, delta = {"type": "text", "text": ""}, [{"type": "text_delta", "text": b["text"]}]
+        elif b["type"] == "thinking":
+            start, delta = {"type": "thinking", "thinking": "", "signature": ""}, [{"type": "signature_delta", "signature": b["signature"]}]
+        else:
+            start, delta = {**b, "input": {}}, [{"type": "input_json_delta", "partial_json": json.dumps(b["input"])}]
+        ev += [("content_block_start", {"index": i, "content_block": start}), *(("content_block_delta", {"index": i, "delta": d}) for d in delta), ("content_block_stop", {"index": i})]
+    ev += [("message_delta", {"delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 5}}), ("message_stop", {})]
+    return 200, "text/event-stream", "".join(f"event: {n}\ndata: {json.dumps({'type': n, **d})}\n\n" for n, d in ev)
+
+
+def gemini(*parts, finish="STOP"):
+    chunk = {"candidates": [{"content": {"role": "model", "parts": list(parts)}, "finishReason": finish}], "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 3}}
+    return 200, "text/event-stream", f"data: {json.dumps(chunk)}\r\n\r\n"
+
+
+def talk(text, provider, chat_id=None):
+    return list(chat.send(text, provider, chat_id, {"symbol": "DEMO:TREND"}))
+
+
+def test_claude_places_a_trade_and_history_is_replayed_unchanged(server):
+    a = paper.create_account("Practice", "USD", 10_000)["id"]
+    keys.save("anthropic", "sk-ant-test-key")
+    order = {"account_id": a, "symbol": "DEMO:TREND", "side": "buy", "qty": 2}
+    server.replies = [
+        claude([{"type": "thinking", "signature": "sig=="}, {"type": "text", "text": "Buying."}, {"type": "tool_use", "id": "t1", "name": "place_simulated_order", "input": order}, {"type": "tool_use", "id": "t2", "name": "get_prices", "input": {"symbol": "DEMO:TREND", "bars": 9999}}], "tool_use"),
+        claude([{"type": "text", "text": "Done."}], "end_turn"), claude([{"type": "text", "text": "Hi"}], "end_turn")]
+    events = talk("buy 2", "anthropic")
+    assert paper.account(a)["positions"][0]["qty"] == 2 and paper.orders(a)[0]["source"] == "ai"
+    assert [e["failed"] for e in events if e.get("state") == "done"] == [False, True]
+    assert {"type": "refresh", "what": "accounts"} in events and events[-1]["type"] == "done"
+    path, headers, first = server.requests[0]
+    assert path.startswith("/v1/messages") and any("sk-ant-test-key" in v for v in headers.values())
+    assert first["model"] == "claude-opus-5-6" and first["fallbacks"] == "default"
+    second = server.requests[1][2]["messages"]
+    assert second[1]["content"][0] == {"type": "thinking", "thinking": "", "signature": "sig=="}
+    assert [r["is_error"] for r in second[2]["content"]] == [False, True]
+    talk("hello", "anthropic", events[0]["id"])
+    third = server.requests[2][2]["messages"]
+    assert third[:3] == second and len(third) == 5
+
+
+def test_gemini_tool_call_keeps_its_signature(server):
+    keys.save("gemini", "gemini-test-key")
+    db.set_setting("model_gemini", "gemini-test")
+    call = {"functionCall": {"name": "list_simulation_accounts", "args": {}, "id": "c1"}, "thoughtSignature": "YWJjZA=="}
+    server.replies = [gemini({"text": "Let me look."}, call), gemini({"text": "You have none."}), gemini({"text": "Hi"})]
+    events = talk("accounts?", "gemini")
+    assert "".join(e["text"] for e in events if e["type"] == "text") == "Let me look.\n\nYou have none."
+    second = server.requests[1][2]["contents"]
+    assert second[1]["parts"][1]["thoughtSignature"] == "YWJjZA=="
+    assert second[2]["parts"][0]["functionResponse"]["name"] == "list_simulation_accounts"
+    declared = server.requests[0][2]["tools"][0]["functionDeclarations"]
+    assert len(declared) == len(chat.tools.TOOLS)
+    talk("hello", "gemini", events[0]["id"])
+    assert server.requests[2][2]["contents"][:3] == second
+
+
+def test_cut_off_reply_never_acts(server):
+    a = paper.create_account("Practice", "USD", 10_000)["id"]
+    keys.save("anthropic", "sk-ant-test-key")
+    server.replies = [claude([{"type": "tool_use", "id": "t1", "name": "place_simulated_order", "input": {"account_id": a, "symbol": "DEMO:TREND", "side": "buy", "qty": 2}}], "max_tokens"), claude([{"type": "text", "text": "ok"}], "end_turn")]
+    talk("buy", "anthropic")
+    assert paper.orders(a) == []
+
+
+def test_refused_question_does_not_stay_in_history(server):
+    keys.save("anthropic", "sk-ant-test-key")
+    server.replies = [claude([], "refusal"), claude([{"type": "text", "text": "ok"}], "end_turn")]
+    events = talk("something", "anthropic")
+    assert "declined" in events[-1]["note"]
+    talk("other", "anthropic", events[0]["id"])
+    assert len(server.requests[1][2]["messages"]) == 1
+
+
+@pytest.mark.parametrize("provider,status,body,text", [
+    ("anthropic", 401, {"type": "error", "error": {"type": "authentication_error", "message": "x"}}, "Anthropic rejected"),
+    ("gemini", 400, {"error": {"code": 400, "message": "API key not valid.", "status": "INVALID_ARGUMENT"}}, "Google rejected")])
+def test_bad_key_message(server, provider, status, body, text):
+    keys.save(provider, "wrong-key-value")
+    db.set_setting("model_gemini", "gemini-test")
+    server.replies = [(status, "application/json", json.dumps(body))]
+    with pytest.raises(TraderError, match=text):
+        talk("hi", provider)
+
+
+def test_keys_are_private_and_never_returned():
+    client = TestClient(app, base_url="http://127.0.0.1:8787")
+    keys.save("anthropic", "sk-ant-secret-value")
+    assert "secret-value" not in client.get("/api/ai").text
+    if os.name != "nt":
+        assert stat.S_IMODE(keys._file().stat().st_mode) == 0o600
+    client.delete("/api/ai/anthropic/key")
+    assert keys.get("anthropic") is None
+
+
+def test_other_websites_are_refused():
+    client = TestClient(app, base_url="http://127.0.0.1:8787")
+    assert client.get("/api/accounts").status_code == 200
+    assert client.get("/api/accounts", headers={"Origin": "http://127.0.0.1:8787"}).status_code == 200
+    for bad in ({"Origin": "https://evil.example"}, {"Origin": "null"}, {"Host": "evil.example"}, {"Sec-Fetch-Site": "cross-site"}, {"Origin": "http://127.0.0.1:9999"}):
+        assert client.post("/api/strategies", json={"name": "x", "spec": {}}, headers=bad).status_code == 403

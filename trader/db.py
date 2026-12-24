@@ -1,0 +1,100 @@
+"""SQLite storage. Everything the app remembers lives in one file under data/."""
+import json
+import os
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("TRADER_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
+
+# Serialises every read-modify-write on accounts, orders and automations.
+LOCK = threading.RLock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watchlist(symbol TEXT PRIMARY KEY, name TEXT, position INTEGER);
+CREATE TABLE IF NOT EXISTS strategies(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL,
+  author TEXT NOT NULL, approved_code TEXT, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS accounts(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, currency TEXT NOT NULL,
+  starting_cash REAL NOT NULL, cash REAL NOT NULL, costs TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS positions(
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  symbol TEXT NOT NULL, qty REAL NOT NULL, avg_price REAL NOT NULL, last_price REAL NOT NULL,
+  PRIMARY KEY(account_id, symbol));
+CREATE TABLE IF NOT EXISTS orders(
+  id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  symbol TEXT NOT NULL, side TEXT NOT NULL, type TEXT NOT NULL, qty REAL NOT NULL, price REAL,
+  stop_loss REAL, take_profit REAL, stop_distance REAL, target_distance REAL,
+  role TEXT NOT NULL DEFAULT 'entry', parent_id INTEGER, status TEXT NOT NULL DEFAULT 'open',
+  reason TEXT, source TEXT NOT NULL, created REAL NOT NULL, checked_until REAL NOT NULL,
+  filled_at REAL, fill_price REAL, fees REAL, realized REAL);
+CREATE INDEX IF NOT EXISTS orders_open ON orders(status, account_id);
+CREATE TABLE IF NOT EXISTS automations(
+  id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  strategy_id INTEGER, name TEXT NOT NULL, spec TEXT NOT NULL, symbol TEXT NOT NULL,
+  interval TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, last_bar REAL,
+  message TEXT, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS equity_history(
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  time REAL NOT NULL, equity REAL NOT NULL, PRIMARY KEY(account_id, time)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS chats(
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, provider TEXT NOT NULL,
+  history TEXT NOT NULL, view TEXT NOT NULL, updated REAL NOT NULL);
+"""
+
+_ready: set[str] = set()
+
+
+@contextmanager
+def connect():
+    path = str(DATA_DIR / "trader.db")
+    if path not in _ready:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    try:
+        if path not in _ready:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+            _ready.add(path)
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def rows(sql: str, args=()) -> list[dict]:
+    with connect() as c:
+        return [dict(r) for r in c.execute(sql, args)]
+
+
+def row(sql: str, args=()) -> dict | None:
+    found = rows(sql, args)
+    return found[0] if found else None
+
+
+def run(sql: str, args=()) -> int:
+    with connect() as c:
+        return c.execute(sql, args).lastrowid
+
+
+def get_setting(key: str, default=None):
+    r = row("SELECT value FROM settings WHERE key=?", (key,))
+    return json.loads(r["value"]) if r else default
+
+
+def set_setting(key: str, value) -> None:
+    run("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (key, json.dumps(value)))
+
+
+def now() -> float:
+    return time.time()

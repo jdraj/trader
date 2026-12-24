@@ -1,0 +1,39 @@
+import { useState } from "react";
+import { api, usePolled } from "../api";
+import { attempt, useApp } from "../store";
+import type { AiProvider } from "../types";
+import { Button, Field, Info, Segmented, Select, Switch, TextInput } from "../ui";
+
+const HELP: Record<string, [string, string]> = { anthropic: ["platform.claude.com/settings/keys", "Claude Console"], gemini: ["aistudio.google.com/apikey", "Google AI Studio"] };
+function Provider({ p }: { p: AiProvider }) {
+  const s = useApp(), [key, setKey] = useState(""), [busy, setBusy] = useState(false);
+  const { data: models, error } = usePolled<{ id: string; name: string }[]>(() => (p.stored_in ? api(`ai/${p.id}/models`) : Promise.resolve([])), `${p.id}|${p.stored_in}`);
+  const save = async () => { setBusy(true); const r = await attempt(() => api<AiProvider[]>(`ai/${p.id}/key`, "PUT", { key }), `${p.label} connected`); if (r) { s.set({ ai: r }); setKey(""); } setBusy(false); };
+  const list = models ?? [], options = list.map((m) => [m.id, m.name] as const);
+  return (
+    <section className="panel pad provider"><header><h2>{p.label}</h2><span className={`chip ${p.stored_in ? "filled" : ""}`}>{p.stored_in ? "Connected" : "Not connected"}</span></header>
+      {p.stored_in ? <>
+        <Field label="Model" info="The list comes from your own account. Stronger models cost more per message.">{error ? <p className="error">{error}</p> : <Select wide label={`${p.label} model`} value={p.model ?? ""} onChange={(model) => attempt(async () => s.set({ ai: await api(`ai/${p.id}/model`, "PUT", { model }) }), "Model changed")}
+          options={list.some((m) => m.id === p.model) ? options : [[p.model ?? "", p.model ?? "Choose a model"], ...options]} />}</Field>
+        <p className="muted">The key is in {p.stored_in}. It's only sent to {p.label}.</p><Button small onClick={() => attempt(async () => s.set({ ai: await api(`ai/${p.id}/key`, "DELETE") }), "Key removed")}>Remove key</Button></>
+        : <form onSubmit={(e) => { e.preventDefault(); save(); }}><Field label="API key" hint={<>Create one in <a href={`https://${HELP[p.id][0]}`} target="_blank" rel="noopener noreferrer">{HELP[p.id][1]}</a>. You pay {p.label} directly for what you use.</>}><TextInput type="password" label={`${p.label} API key`} value={key} onChange={setKey} placeholder="Paste your key" /></Field><Button type="submit" kind="primary" busy={busy} disabled={key.trim().length < 10}>Check and save key</Button></form>}
+    </section>
+  );
+}
+export default function Settings() {
+  const s = useApp();
+  return (
+    <div className="page narrow"><header className="page-head"><h1>Settings</h1></header>
+      <h2 className="group">AI assistant <Info about="what the AI sees">Your messages, the symbol on screen, and any prices, strategies and simulation accounts the assistant looks up are sent to the provider you choose.</Info></h2>
+      <div className="grid-2">{s.ai.map((p) => <Provider key={p.id} p={p} />)}</div>
+      <h2 className="group">Appearance</h2>
+      <section className="panel pad rows"><div><span>Theme</span><Segmented label="Theme" value={s.theme} onChange={(theme) => s.set({ theme })} options={[["dark", "Dark"], ["light", "Light"]]} /></div>
+        <div><span>Colour-blind friendly prices <Info about="colour-blind friendly prices">Shows gains in blue and losses in orange instead of green and red.</Info></span><Switch label="Colour-blind friendly prices" on={s.safeColors} onChange={(safeColors) => s.set({ safeColors })} /></div></section>
+      <h2 className="group">Connections</h2>
+      <section className="panel pad rows"><div><span><b>Market data</b><small>Yahoo Finance. Free, for personal use, and sometimes delayed.</small></span><span className="chip filled">On</span></div>
+        <div><span><b>Moomoo</b><small>Real-time quotes and live orders you approve one by one. Not built yet.</small></span><span className="chip">Planned</span></div>
+        <div><span><b>News and events</b><small>RSS, Polymarket and fund filings, ranked by the assistant. Not built yet.</small></span><span className="chip">Planned</span></div></section>
+      <p className="muted">Charts drawn with <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts™.</p>
+    </div>
+  );
+}
