@@ -33,6 +33,8 @@ python -m brain ask "SELECT symbol, name, pe, revenue_growth FROM snapshot WHERE
 | `fundamentals` | US company accounts, each figure with the day it became public |
 | `sp500_members` | When each share joined and left the S&P 500 |
 | `rates` | US Treasury yields |
+| `economy` | Inflation, jobs, growth, exports and interest rates for Malaysia and the US |
+| `futures_positions` | What large speculators hold in 19 futures markets, weekly since 2006 |
 | `crypto_hours` | Hourly prices of five coins since 2020, to the end of last month |
 | `signals` | 212 published signals with their original results |
 | `strategies` | Your strategy cards from the `strategies` folder |
@@ -45,4 +47,5 @@ python -m brain ask "SELECT symbol, name, pe, revenue_growth FROM snapshot WHERE
 - Bursa Malaysia shares have prices but no company accounts, because no free source was found.
 - Some US companies label their accounts in ways this can't match safely. Those figures are left empty instead of guessed.
 - The SEC asks programs to give a contact email. To add yours, open this repository's **Settings, Secrets and variables, Actions** and save it as `SEC_CONTACT`. It is sent only to sec.gov.
+- US inflation and jobs come from an office that limits requests. If that step often fails, get a [free key](https://data.bls.gov/registrationEngine/) and save it the same way as `BLS_KEY`.
 - Everything here is for research, not financial advice.

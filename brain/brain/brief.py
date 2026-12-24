@@ -40,6 +40,17 @@ def build() -> dict:
         now, month = r.iloc[-1], r.iloc[-22]
         out["us_rates"] = {"day": str(now["day"])[:10], **{k: _n(now[k], 2) for k in ("us_3m", "us_2y", "us_10y", "us_30y")},
                            "10y_minus_2y": _n(now["us_10y"] - now["us_2y"], 2), "10y_change_1m": _n(now["us_10y"] - month["us_10y"], 2)}
+    e = store.load("economy")
+    if e is not None:
+        e = e.sort_values("period")
+        latest = e.groupby(["country", "indicator"]).tail(1).assign(before=e.groupby(["country", "indicator"])["value"].shift())
+        latest["period"] = latest["period"].astype(str).str[:7]
+        out["economy"] = _table(latest.sort_values(["country", "indicator"]), {"country": None, "indicator": None, "unit": None, "period": None, "value": 2, "before": 2})
+    f = store.load("futures_positions")
+    if f is not None:
+        f = f.sort_values("day").groupby("name").tail(1)
+        f = f[(f["crowding"] >= 90) | (f["crowding"] <= 10)].sort_values("crowding")
+        out["crowded_futures_bets"] = {"meaning": "0 is the most bearish and 100 the most bullish in three years", **_table(f, {"name": None, "crowding": 0, "net_percent": 1})}
     for market, title in (("US", "us_shares"), ("Bursa Malaysia", "bursa_shares")):
         part = s[(s["market"] == market) & s["easy_to_trade"]]
         if part.empty:

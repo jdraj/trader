@@ -122,3 +122,24 @@ def test_snapshot_and_brief_from_small_tables():
     assert row["change_1d"] == pytest.approx(0.1) and row["revenue"] == 430 and row["easy_to_trade"]
     brief.build()
     assert json.loads(brief.text())["us_shares"]["followed"] == 1
+
+
+def test_us_figures_become_yearly_change_and_new_jobs():
+    def series(code, value):
+        return {"seriesID": code, "data": [{"year": str(2024 + i // 12), "period": f"M{i % 12 + 1:02d}", "value": str(value(i))} for i in reversed(range(13))] + [{"year": "2024", "period": "M13", "value": "0"}]}
+    answer = {"Results": {"series": [series("CUSR0000SA0", lambda i: 100 + i / 4), series("CUSR0000SA0L1E", lambda i: 100), series("LNS14000000", lambda i: 4.1), series("CES0000000001", lambda i: 150000 + 200 * i)]}}
+    last = {f["indicator"].iloc[0]: f["value"].iloc[-1] for f in sources.parse_bls(answer)}
+    assert last == pytest.approx({"inflation": 3, "core inflation": 0, "unemployment": 4.1, "new jobs": 200})
+
+
+def test_one_economy_source_failing_keeps_its_old_figures(monkeypatch):
+    def broken():
+        raise store.BrainError("no answer")
+    monkeypatch.setattr(sources, "_malaysia_statistics", lambda: [sources._tidy("Malaysia", "inflation", "percent", ["2026-01-01"], [2.0])])
+    monkeypatch.setattr(sources, "_malaysia_policy_rate", lambda: [sources._tidy("Malaysia", "policy rate (OPR)", "percent", ["2026-01-01"], [2.75])])
+    monkeypatch.setattr(sources, "_us_statistics", lambda: [sources._tidy("US", "inflation", "percent", ["2026-01-01"], [3.0])])
+    sources.economy()
+    monkeypatch.setattr(sources, "_malaysia_policy_rate", broken)
+    with pytest.raises(store.BrainError, match="Bank Negara"):
+        sources.economy()
+    assert len(store.load("economy")) == 3

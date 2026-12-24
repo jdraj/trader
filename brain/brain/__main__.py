@@ -6,6 +6,7 @@ from . import brief, snapshot, sources, store
 
 # Order matters: instruments names the symbols, and snapshot and brief are worked out from the rest.
 STEPS = {"instruments": sources.instruments, "sp500_members": sources.index_members, "signals": sources.signals, "strategies": sources.strategies, "rates": sources.rates,
+         "economy": sources.economy, "futures_positions": sources.futures_positions,
          "prices": sources.prices, "fundamentals": sources.fundamentals, "crypto_hours": sources.crypto_hours, "snapshot": snapshot.build, "brief": brief.build}
 
 

@@ -37,13 +37,13 @@ NAMES = {"MYR=X": "US dollar in ringgit", "SGDMYR=X": "Singapore dollar in ringg
          "^VIX": "VIX, expected US market swings", "^KLSE": "KLCI", "^HSI": "Hang Seng", "^STI": "Straits Times", "^N225": "Nikkei 225", "^FTSE": "FTSE 100", "^GDAXI": "DAX"}
 
 
-def get(url: str, tries: int = 3) -> bytes:
+def get(url: str, tries: int = 3, body: dict | None = None, accept: str = "*/*") -> bytes:
     agent = "trader-brain personal research"
     if "sec.gov" in url and os.environ.get("SEC_CONTACT"):  # the SEC asks programs to say who runs them
         agent += " " + os.environ["SEC_CONTACT"]
     for attempt in range(tries):
         try:
-            r = httpx.get(url, headers={"User-Agent": agent}, timeout=60, follow_redirects=True)
+            r = httpx.request("POST" if body else "GET", url, json=body, headers={"User-Agent": agent, "Accept": accept}, timeout=60, follow_redirects=True)
             if r.status_code < 500 and r.status_code != 429:
                 r.raise_for_status()
                 return r.content
@@ -176,6 +176,107 @@ def rates() -> None:
     frame = frame.dropna(subset=list(names.values()), how="all")
     frame["day"] = pd.to_datetime(frame["day"]).dt.date
     store.save("rates", frame, "US Treasury yields in percent, daily.", "Federal Reserve H.15")
+
+
+def _tidy(country: str, indicator: str, unit: str, days, values) -> pd.DataFrame:
+    frame = pd.DataFrame({"country": country, "indicator": indicator, "unit": unit, "period": pd.to_datetime(pd.Series(list(days))).dt.date, "value": pd.to_numeric(pd.Series(list(values)), errors="coerce")})
+    return frame.dropna(subset=["value"])
+
+
+def _malaysia_statistics() -> list[pd.DataFrame]:
+    base, out = "https://storage.dosm.gov.my", []
+    for file, name in (("cpi/cpi_2d_inflation", "inflation"), ("cpi/cpi_2d_core_inflation", "core inflation")):
+        f = _csv(f"{base}/{file}.csv", dtype={"division": str})
+        f = f[f["division"] == "overall"]
+        out.append(_tidy("Malaysia", name, "percent, yearly", f["date"], f["inflation_yoy"]))
+    f = _csv(f"{base}/labour/lfs_month_sa.csv")
+    out.append(_tidy("Malaysia", "unemployment", "percent", f["date"], f["u_rate"]))
+    for file, column, name in (("gdp/gdp_qtr_real", "value", "economic growth"), ("trade/trade_headline", "exports", "export growth"), ("ipi/ipi", "index", "factory output growth")):
+        f = _csv(f"{base}/{file}.csv")
+        f = f[f["series"] == "growth_yoy"]
+        out.append(_tidy("Malaysia", name, "percent, yearly", f["date"], f[column]))
+    return out
+
+
+def _malaysia_policy_rate() -> list[pd.DataFrame]:
+    rows = []
+    for year in range(date.today().year - 10, date.today().year + 1):
+        data = json.loads(get(f"https://api.bnm.gov.my/public/opr/year/{year}", accept="application/vnd.BNM.API.v1+json"))["data"]
+        rows += data if isinstance(data, list) else [data]
+    return [_tidy("Malaysia", "policy rate (OPR)", "percent", [r["date"] for r in rows], [r["new_opr_level"] for r in rows])]
+
+
+def parse_bls(answer: dict) -> list[pd.DataFrame]:
+    series = {}
+    for s in answer["Results"]["series"]:
+        points = {f"{d['year']}-{d['period'][1:]}-01": pd.to_numeric(d["value"], errors="coerce") for d in s["data"] if d["period"] != "M13"}
+        series[s["seriesID"]] = pd.Series(points).rename(pd.to_datetime).sort_index().asfreq("MS")
+    out = []
+    for code, name, how, unit in (("CUSR0000SA0", "inflation", "yearly", "percent, yearly"), ("CUSR0000SA0L1E", "core inflation", "yearly", "percent, yearly"),
+                                  ("LNS14000000", "unemployment", "level", "percent"), ("CES0000000001", "new jobs", "monthly", "thousands, monthly")):
+        v = series[code]
+        v = 100 * (v / v.shift(12) - 1) if how == "yearly" else v.diff() if how == "monthly" else v
+        out.append(_tidy("US", name, unit, v.index, v.to_numpy()))
+    return out
+
+
+def _us_statistics() -> list[pd.DataFrame]:
+    year = date.today().year
+    body = {"seriesid": ["CUSR0000SA0", "CUSR0000SA0L1E", "LNS14000000", "CES0000000001"], "startyear": str(year - 9), "endyear": str(year)}
+    if os.environ.get("BLS_KEY"):
+        body["registrationkey"] = os.environ["BLS_KEY"]
+    for attempt in range(5):  # without a key the daily allowance is shared with everyone on the same network address
+        answer = json.loads(get("https://api.bls.gov/publicAPI/v2/timeseries/data/", body=body))
+        if answer["status"] == "REQUEST_SUCCEEDED":
+            return parse_bls(answer)
+        time.sleep(2)
+    raise BrainError(f"The US statistics office refused: {' '.join(answer['message'])}")
+
+
+def economy() -> None:
+    parts = {"Malaysia statistics": (_malaysia_statistics, "Malaysia", False), "Bank Negara": (_malaysia_policy_rate, "Malaysia", True), "US statistics": (_us_statistics, "US", False)}
+    old, frames, bad = store.load("economy"), [], []
+    for name, (fetch, country, policy) in parts.items():
+        try:
+            frames += fetch()
+        except (BrainError, KeyError, ValueError) as e:
+            bad.append(f"{name}: {e}")
+            if old is not None:
+                frames.append(old[(old["country"] == country) & (old["indicator"].str.startswith("policy rate") == policy)])
+    if not frames:
+        raise BrainError("; ".join(bad))
+    frame = pd.concat(frames, ignore_index=True)
+    frame["period"] = pd.to_datetime(frame["period"]).dt.date
+    store.save("economy", frame.sort_values(["country", "indicator", "period"]),
+               "Malaysian and US economic figures. period is the month or quarter measured (or the decision day for the policy rate), not the day it was published, which is usually weeks later. Allow for that in backtests.",
+               "Department of Statistics Malaysia (CC BY 4.0), Bank Negara Malaysia, US Bureau of Labor Statistics")
+    if bad:
+        raise BrainError("; ".join(bad))
+
+
+FUTURES = {"13874A": ("S&P 500", "^GSPC"), "209742": ("Nasdaq 100", "QQQ"), "043602": ("US 10-year bonds", None), "088691": ("Gold", "GC=F"), "084691": ("Silver", "SI=F"),
+           "085692": ("Copper", "HG=F"), "067651": ("US crude oil", "CL=F"), "023651": ("Natural gas", "NG=F"), "002602": ("Corn", "ZC=F"), "001602": ("Wheat", "ZW=F"),
+           "005602": ("Soybeans", "ZS=F"), "083731": ("Coffee", "KC=F"), "099741": ("Euro", "EURUSD=X"), "096742": ("British pound", "GBPUSD=X"), "097741": ("Japanese yen", None),
+           "232741": ("Australian dollar", "AUDUSD=X"), "092741": ("Swiss franc", None), "090741": ("Canadian dollar", None), "133741": ("Bitcoin", "BTC-USD")}
+
+
+def futures_positions() -> None:
+    """What speculators hold, from the weekly Commitments of Traders report."""
+    codes = ",".join(f"'{c}'" for c in FUTURES)
+    query = httpx.QueryParams({"$select": "cftc_contract_market_code,report_date_as_yyyy_mm_dd,open_interest_all,noncomm_positions_long_all,noncomm_positions_short_all",
+                               "$where": f"cftc_contract_market_code in({codes}) and report_date_as_yyyy_mm_dd >= '2006-01-01'", "$limit": 50000})
+    raw = pd.DataFrame(json.loads(get(f"https://publicreporting.cftc.gov/resource/6dca-aqww.json?{query}")))
+    if len(raw) == 50000:
+        raise BrainError("The futures report has outgrown one download.")
+    frame = pd.DataFrame({"name": raw["cftc_contract_market_code"].map(lambda c: FUTURES[c][0]), "symbol": raw["cftc_contract_market_code"].map(lambda c: FUTURES[c][1]),
+                          "day": pd.to_datetime(raw["report_date_as_yyyy_mm_dd"]).dt.date, "open_interest": pd.to_numeric(raw["open_interest_all"])})
+    net = pd.to_numeric(raw["noncomm_positions_long_all"]) - pd.to_numeric(raw["noncomm_positions_short_all"])
+    frame["net_percent"] = 100 * net / frame["open_interest"].where(frame["open_interest"] > 0)
+    frame = frame.sort_values(["name", "day"], ignore_index=True)
+    # Where this week stands in the last three years: 0 is the most bearish week, 100 the most bullish.
+    frame["crowding"] = frame.groupby("name")["net_percent"].transform(lambda s: 100 * (s - s.rolling(156, 52).min()) / (s.rolling(156, 52).max() - s.rolling(156, 52).min()))
+    store.save("futures_positions", frame, "What large speculators hold in US futures, weekly. net_percent is bets on a rise minus bets on a fall, as a share of all contracts. crowding is 0 to 100 against the last three years; "
+               "extremes can come before a turn. For currencies a rise means that currency gains against the US dollar. Published about three days after day.", "CFTC Commitments of Traders")
 
 
 # Companies label the same figure differently, so each metric takes the first label that has the newest figures.
