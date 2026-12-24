@@ -191,3 +191,5 @@ main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(>
 }
 .opend { display: grid; gap: 12px; justify-items: start; } .opend > * { max-width: 100%; } .opend progress { width: 100%; height: 6px; accent-color: var(--buy); } .opend .switch-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 14px; } .switch-row small { display: block; color: var(--muted); }
 .side .update-sign { color: #d8b477; }
+.baskets { display: flex; flex-wrap: wrap; gap: 6px; } .baskets .chip { border: 1px solid var(--line-strong); background: none; color: var(--muted); min-height: 30px; padding: 0 12px; cursor: pointer; } .baskets .chip:hover { color: var(--ink); } .baskets .chip[aria-pressed="true"] { background: var(--sand-wash); color: var(--sand-ink); border-color: var(--sand); }
+.basket-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; font-size: 13px; }

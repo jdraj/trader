@@ -25,7 +25,7 @@ interface State {
   set: (p: Partial<State>) => void;
   toast: (text: string, bad?: boolean) => void;
   loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>; loadWatch: () => Promise<void>;
-  addWatch: (w: Watched) => Promise<void>; removeWatch: (symbol: string) => Promise<void>;
+  addWatch: (w: Watched) => Promise<void>; addAll: (items: Watched[]) => Promise<void>; removeWatch: (symbol: string) => Promise<void>;
   draw: (symbol: string, d: Drawings) => void;
 }
 const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "symbol", "interval", "studies", "accountId", "drawings"] as const;
@@ -59,6 +59,7 @@ export const useApp = create<State>((set, get) => ({
   loadMoomoo: async () => set({ moomoo: await api("moomoo"), moomooTurn: get().moomooTurn + 1 }),
   loadWatch: async () => set({ watch: await api("watchlist") }),
   addWatch: async (w) => { set({ watch: await api("watchlist", "PUT", w) }); get().toast(`${w.symbol} added to your watchlist`); },
+  addAll: async (items) => { set({ watch: await api("watchlist", "POST", { items }) }); get().toast(`${items.length} added to your watchlist`); },
   removeWatch: async (symbol) => set({ watch: await api(`watchlist?symbol=${encodeURIComponent(symbol)}`, "DELETE") }),
   draw: (symbol, d) => get().set({ drawings: { ...get().drawings, [symbol]: d } }),
 }));

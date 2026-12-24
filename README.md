@@ -36,6 +36,7 @@ works without a key.
 ## What it does
 
 - **Charts** with indicators, drawing tools, and stop loss and take profit lines you can drag.
+- **Watchlist** you fill by searching, or from ready-made lists such as Forex, Crypto and Bursa Malaysia.
 - **Strategies** built from menus, written in Python, or described to the assistant.
 - **Backtests** with fees and slippage, compared with buying and holding, and with the most recent 30% reported separately
   as unseen data.

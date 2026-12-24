@@ -42,6 +42,11 @@ async function main() {
   assert.equal(test.status, 200, JSON.stringify(test.data)); // the strategy runs in its own Python process
   await shot(page, "chart");
   await page.getByRole("complementary", { name: "Watchlist" }).getByRole("button", { name: "Add" }).click();
+  await page.getByRole("button", { name: "Forex", exact: true }).click();
+  await page.getByRole("option", { name: /EURUSD=X/ }).waitFor();
+  await shot(page, "lists");
+  await page.getByRole("button", { name: /^Add the other/ }).click();
+  await page.getByRole("complementary", { name: "Watchlist" }).getByText("EURUSD=X").waitFor();
   await page.getByLabel("Search symbols").fill("demo:ch");
   await page.getByLabel("Search symbols").press("Enter");
   await page.getByRole("complementary", { name: "Watchlist" }).getByText("DEMO:CHOP").waitFor();
