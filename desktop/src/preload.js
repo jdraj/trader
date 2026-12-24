@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("desktop", {
   },
   background: { status: () => ipcRenderer.invoke("background:status"), set: (change) => ipcRenderer.invoke("background:set", change) },
   onNotice: listen("notice:open"),
+  onOrders: listen("orders:changed"),
   opend: {
     status: () => ipcRenderer.invoke("opend:status"),
     download: () => ipcRenderer.invoke("opend:download"),

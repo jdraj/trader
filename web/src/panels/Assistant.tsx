@@ -15,7 +15,7 @@ const STEP: Record<string, string> = {
   search_news: "Searched the news", read_story: "Read a story", get_betting_odds: "Checked betting odds", get_fund_moves: "Checked a fund's filings", get_insider_trades: "Checked insider trades",
   save_idea: "Saved an idea", list_ideas: "Read your ideas", save_note: "Saved a note", list_notes: "Read your notes", file_reply: "Saved what the reply suggests", file_nothing: "Found no complete idea to save",
   get_market_brief: "Read the market brief", list_brain_tables: "Looked at what the Brain holds", ask_brain: "Asked the Brain",
-  get_moomoo_accounts: "Checked Moomoo", propose_moomoo_order: "Wrote a Moomoo order for you to approve",
+  get_moomoo_accounts: "Checked Moomoo", propose_moomoo_order: "Wrote a Moomoo order for you to approve", list_moomoo_strategies: "Checked your strategies on Moomoo", start_moomoo_strategy: "Started a strategy on Moomoo", stop_moomoo_strategy: "Stopped a strategy on Moomoo",
   start_automation: "Started an automation", stop_automation: "Stopped an automation",
 };
 const IDEAS = ["What stands out on this chart? Mark the key levels.", "Build a strategy that buys dips in an uptrend, then test it here.", "Suggest a trade here with a stop loss and take profit, risking 1%.", "How are my simulation accounts doing?"];
@@ -44,7 +44,7 @@ function onEvent(e: any) {
   else if (e.type === "refresh" && e.what === "notes") s.set({ notesTurn: s.notesTurn + 1 });
   else if (e.type === "refresh" && e.what === "moomoo") s.loadMoomoo().catch(() => {});
   else if (e.type === "refresh" && e.what === "alerts") s.loadAlerts().catch(() => {});
-  else if (e.type === "refresh") (e.what === "accounts" ? s.loadAccounts() : s.loadStrategies()).catch(() => {});
+  else if (e.type === "refresh") (e.what === "accounts" ? Promise.all([s.loadAccounts(), s.loadBusy()]) : s.loadStrategies()).catch(() => {});
   if (e.type === "backtest") s.set({ backtests: { ...s.backtests, [e.strategy_id]: e.result }, strategyId: e.strategy_id });
   if (e.type === "error") patch({ error: e.error });
   if (e.type === "done") patch({ note: e.note ?? undefined });

@@ -60,6 +60,8 @@ works without a key.
 - **Notes** on what the news means for each stock or other item: looks good, better avoided, or worth watching. Each note links to
   its stories and shows how the price moved afterwards.
 - **Moomoo** accounts, positions and orders. You or the assistant can write an order, and only you can approve it.
+- **Strategies on Moomoo**, on a paper account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or
+  with the button on the notification. A daily loss limit stops them, and **Stop everything** does it at once.
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
   it writes can't run until you approve it.
 
@@ -101,6 +103,21 @@ What to expect:
 - Moomoo can't link a take profit to a stop loss, so real orders have no take profit.
 - An order is sent once. If Moomoo doesn't confirm it, the app looks it up and never sends it again by itself.
 
+### Run a strategy on Moomoo
+
+Open a strategy, choose **Run it**, then **Moomoo**. Say which account, how much money it may use, and the bar size (15 minutes or longer).
+
+- When a bar closes with a signal, Trader writes an order and shows a notification with **Approve** and **Dismiss**. Clicking the notification
+  itself opens the order. Buys and sells both need your approval, on a paper account too.
+- A buy you don't approve lapses when the next bar closes, or after a day.
+- A strategy only sells shares it bought. Shares you bought yourself aren't touched. Strategies that sell short can't run here.
+- With real money, the stop loss goes to Moomoo and works by itself. Before a strategy sells, Trader cancels that stop loss, and puts it back if the
+  sale doesn't happen. On a paper account, Trader watches the stop loss and writes a sell order. A take profit is always watched by Trader.
+- **Daily loss limit**, RM1,000 unless you change it in Settings: when strategies lose that much since 8 am Malaysian time, before fees, Trader stops
+  them and won't buy in that kind of account until the next day. It doesn't sell what they hold.
+- **Stop everything**, at the top of the window and in the menu of the icon next to the clock, stops all strategies, withdraws waiting orders and
+  cancels buys that haven't filled. Shares and stop losses stay.
+
 ## Connect the Brain
 
 The Brain is a separate, private GitHub repository that collects prices, company accounts, economic figures and futures positions every
@@ -117,7 +134,6 @@ be reached or the key expires, the last copy keeps working.
 ## Not built yet
 
 - Options
-- Strategies that trade on Moomoo
 
 ## Good to know
 

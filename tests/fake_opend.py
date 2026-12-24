@@ -61,6 +61,20 @@ class FakeOpenD:
                                        highPrice=price, openPrice=price, lowPrice=price, lastClosePrice=before, curPrice=price, volume=int(price * 100), turnover=1, turnoverRate=1)
         return b
 
+    def take(self, code, qty):
+        """Shares leave the account."""
+        for i, (c, market, have) in enumerate(self.positions):
+            if c == code and qty > 0:
+                self.positions[i] = (c, market, have - min(have, qty))
+                qty -= min(have, qty)
+        self.positions = [p for p in self.positions if p[2] > 0]
+
+    def stop_fills(self, price, qty=None):
+        """The open stop order sells, all or a part."""
+        o = next(o for o, _ in self.orders if o.orderType == STOP and o.orderStatus == 5)
+        o.fillQty, o.fillAvgPrice, o.orderStatus = qty or o.qty, price, 11 if not qty else 14
+        self.take(o.code, o.fillQty)
+
     def _error(self, rsp, text):
         rsp.retType, rsp.retMsg = -1, text
 
@@ -114,6 +128,8 @@ class FakeOpenD:
                                             secMarket=q.secMarket, currency=2, trdMarket=q.header.trdMarket), real))
                 if done and q.trdSide == 1:
                     self.positions.append((q.code, q.secMarket, q.qty))
+                if done and q.trdSide == 2:
+                    self.take(q.code, q.qty)
                 if self.lose_reply:
                     return False
                 s.orderID, s.orderIDEx = n, f"X{n}"

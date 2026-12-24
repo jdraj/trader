@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, paper, strategies
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, paper, runs, strategies
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -234,6 +234,25 @@ class ProposeOrder(Strict):
     reason: str = Field(max_length=400, description="Why, and what would prove it wrong")
 
 
+class ListMoomooStrategies(Strict):
+    """List the strategies that watch the user's Moomoo accounts, what they hold, how they did, and today's result against the daily loss limit."""
+
+
+class StartMoomooStrategy(Strict):
+    """Let a saved strategy watch a symbol for the user's Moomoo PAPER account. When its signal comes it writes an order, which the user must approve.
+    Only when the user asks for it. For a real account the user starts it themselves, under Strategies, Run."""
+    strategy_id: int
+    account_id: str = Field(description="A paper account from get_moomoo_accounts")
+    symbol: str
+    interval: Literal["15m", "30m", "1h", "1d", "1wk"] = "1d"
+    budget: float = Field(gt=0, description="Money it may use, in the symbol's currency")
+
+
+class StopMoomooStrategy(Strict):
+    """Stop a strategy that watches a Moomoo account. Shares it holds stay, with their stop loss."""
+    run_id: int
+
+
 class GetCompany(Strict):
     """Read a company's accounts: revenue, profit, cash, debt, margins, valuation against its sector and its own past, similar companies and the next results date.
     Works for any listed company. Use it before judging whether a share is cheap, growing or in debt."""
@@ -347,6 +366,20 @@ def propose_order(a: ProposeOrder, emit):
     return {"status": "waiting for the user's approval, not sent", **{k: t[k] for k in ("id", "symbol", "side", "type", "qty", "price", "stop_loss", "env")}}
 
 
+def start_moomoo_strategy(a: StartMoomooStrategy, emit):
+    if any(x["id"] == a.account_id and x["real"] for x in broker.status()["accounts"]):
+        raise TraderError("Only the user can start a strategy on a real account. They do that under Strategies, Run.")
+    r = runs.start(a.strategy_id, a.account_id, a.symbol, a.interval, a.budget)
+    emit({"type": "refresh", "what": "moomoo"})
+    return {k: r[k] for k in ("id", "name", "symbol", "interval", "budget", "currency", "message")}
+
+
+def stop_moomoo_strategy(a: StopMoomooStrategy, emit):
+    stopped = runs.stop(a.run_id)
+    emit({"type": "refresh", "what": "moomoo"})
+    return {"stopped": stopped}
+
+
 def create_alert(a: CreateAlert, emit):
     given = [k for k in ("price_above", "price_below", "day_move_percent", "rules", "news") if getattr(a, k) is not None]
     if len(given) != 1:
@@ -408,6 +441,10 @@ TOOLS = {
     "save_note": (SaveNote, save_note),
     "list_notes": (ListNotes, list_notes),
     "get_moomoo_accounts": (GetMoomoo, lambda a, e: [broker.account(x["id"]) for x in broker.status()["accounts"]] or _no_moomoo()),
+    "list_moomoo_strategies": (ListMoomooStrategies, lambda a, e: {"strategies": [{k: x[k] for k in ("id", "name", "symbol", "interval", "label", "budget", "currency", "active", "held", "result", "message")}
+                                                                                  for x in runs.listing()[:30]], "today_in_ringgit": runs.day()}),
+    "start_moomoo_strategy": (StartMoomooStrategy, start_moomoo_strategy),
+    "stop_moomoo_strategy": (StopMoomooStrategy, stop_moomoo_strategy),
     "propose_moomoo_order": (ProposeOrder, propose_order),
     "get_company": (GetCompany, lambda a, e: company.summary(a.symbol)),
     "list_ideas": (ListIdeas, lambda a, e: ideas.listing()),

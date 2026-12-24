@@ -43,7 +43,7 @@ export interface Backtest {
 export interface Automation { id: number; account_id: number; strategy_id: number; name: string; symbol: string; interval: string; active: number; message: string }
 export type AlertSpec = { kind: "price"; side: "above" | "below"; value: number } | { kind: "move"; percent: number } | { kind: "rules"; interval: string; rules: Group; wait_for_close: boolean } | { kind: "news"; words: string };
 export interface Alert { id: number; symbol: string | null; name: string; spec: AlertSpec; text: string; active: boolean; created: number; fired: number | null; problem: string | null; waiting: string | null }
-export interface AlertEvent { id: number; alert_id: number | null; kind: string; symbol: string | null; title: string; text: string; url: string | null; created: number }
+export interface AlertEvent { id: number; alert_id: number | null; kind: string; symbol: string | null; title: string; text: string; url: string | null; created: number; ticket_id: number | null }
 export interface AiProvider { id: string; label: string; stored_in: string | null; model: string | null }
 export interface Level { price: number; label: string }
 export interface TrendLine { t1: number; p1: number; t2: number; p2: number }
@@ -67,14 +67,19 @@ export interface NoteGroup { key: string; symbol: string | null; name: string; v
 export interface NoteList { items: NoteGroup[]; averages: Record<NoteView, number | null>; reviewed: number | null; auto: boolean; error: string | null }
 export interface BrainStatus { connected: boolean; stored_in: string | null; repo: string; ready: boolean; checking: boolean; updated: number | null; problems: Record<string, string>; message: string | null; tables: { name: string; rows: number; updated: number }[] }
 export interface MoomooAccount { id: string; real: boolean; label: string; markets: string[]; currency: string }
-export interface MoomooStatus { on: boolean; port: number; real: boolean; largest: number; connected: boolean; message: string | null; accounts: MoomooAccount[]; waiting: number }
+export interface MoomooStatus { on: boolean; port: number; real: boolean; largest: number; day_loss: number; connected: boolean; message: string | null; accounts: MoomooAccount[]; waiting: number }
 export interface MoomooPosition { symbol: string; code: string; name: string; qty: number; can_sell: number; cost: number | null; last: number | null; value: number | null; gain: number | null; currency: string; side: string }
 export interface MoomooOrder { id: string; symbol: string; name: string; side: "buy" | "sell"; type: string; qty: number; price: number | null; trigger: number | null; filled: number; fill_price: number | null; status: string; open: boolean; time: string; currency: string; message: string | null }
 export interface MoomooDetail extends MoomooAccount { total: number | null; cash: number | null; invested: number | null; power: number | null; positions: MoomooPosition[]; orders: MoomooOrder[] }
+export interface Run { id: number; account: string; env: "real" | "paper"; label: string; name: string; symbol: string; currency: string; interval: string; budget: number; active: boolean; message: string; created: number; held: number; result: number | null; waiting: { id: number } | null }
+export interface RunDay { result: number | null; hit: boolean }
+export interface RunList { runs: Run[]; today: { limit: number; paper: RunDay; real: RunDay } }
+export interface Busy { automations: number; runs: number; stops: number; waiting: number; buying: number }
 export interface LiveTicket {
   id: number; account: string; env: "real" | "paper"; label: string; symbol: string; name: string; currency: string; side: "buy" | "sell"; type: "market" | "limit"; qty: number; price: number; price_source: string;
   stop_loss: number | null; reason: string | null; source: string; created: number; status: "waiting" | "sending" | "sent" | "filled" | "cancelled" | "failed" | "unclear" | "dismissed" | "expired"; message: string | null;
-  filled: number; fill_price: number | null; stop_state: "waiting" | "sending" | "placed" | "failed" | "unclear" | null; stop_message: string | null;
+  filled: number; fill_price: number | null; stop_state: "waiting" | "sending" | "placed" | "failed" | "unclear" | "releasing" | "released" | "filled" | "gone" | null; stop_message: string | null;
+  watch_stop: number | null; target: number | null; run_id: number | null;
 }
 export interface WorldItem { symbol: string; name: string; at: [number, number] | null; price: number; change: number; change_percent: number; day: string; spark: number[] }
 export interface World { updated: number; groups: { name: string; items: WorldItem[] }[] }

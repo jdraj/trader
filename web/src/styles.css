@@ -247,3 +247,7 @@ main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(>
 .alert-list li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); } .alert-list li > svg { color: var(--muted); flex: none; } .alert-list li > div { flex: 1; min-width: 0; display: grid; gap: 1px; } .alert-list small { color: var(--muted); } .alert-list b { overflow-wrap: anywhere; } .alert-list .off b { color: var(--muted); font-weight: 500; } .alert-list.events li { align-items: flex-start; }
 .framed { border: 1px solid var(--line); border-radius: 6px; }
 @media (max-width: 820px) { .badge { position: absolute; top: 0; right: 0; } }
+
+.loss-limit { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; } .loss-limit > div { display: grid; gap: 7px; }
+.meter { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; } .meter i { display: block; height: 100%; border-radius: 99px; background: var(--muted); } .meter i.high { background: var(--down); }
+.only-narrow { display: none; } @media (max-width: 820px) { .only-narrow { display: contents; } }

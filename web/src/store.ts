@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "./api";
-import type { Account, Alert, AlertSpec, AiProvider, Backtest, CatalogItem, Drawings, Figure, Level, MoomooStatus, Screen, Strategy, Study, Trade } from "./types";
+import type { Account, Alert, AlertSpec, AiProvider, Backtest, Busy, CatalogItem, Drawings, Figure, Level, MoomooStatus, Screen, Strategy, Study, Trade } from "./types";
 
 export type View = "markets" | "company" | "screener" | "chart" | "news" | "strategies" | "alerts" | "accounts" | "settings";
 export type Mode = "none" | "level" | "trend";
@@ -20,13 +20,13 @@ interface State {
   shownTrades: { symbol: string; interval: string; name: string; trades: Trade[] } | null;
   accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
   backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: false | "open" | "add"; watch: Watched[] | null; ordersTurn: number; ideasTurn: number; notesTurn: number;
-  moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo";
+  moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo"; moomooTab: "positions" | "orders" | "app" | "runs"; busy: Busy | null;
   marketTab: "world" | "us" | "bursa" | "economy"; screen: Screen; figures: Figure[];
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
   alerts: Alert[] | null; alerting: { symbol: string; kind?: AlertSpec["kind"]; alert?: Alert } | null; unseen: number; eventsTurn: number;
   set: (p: Partial<State>) => void;
   toast: (text: string, bad?: boolean, icon?: string) => void;
-  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>; loadWatch: () => Promise<void>; loadAlerts: () => Promise<void>;
+  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>; loadWatch: () => Promise<void>; loadAlerts: () => Promise<void>; loadBusy: () => Promise<void>;
   addWatch: (w: Watched) => Promise<void>; addAll: (items: Watched[]) => Promise<void>; removeWatch: (symbol: string) => Promise<void>;
   draw: (symbol: string, d: Drawings) => void;
 }
@@ -41,7 +41,7 @@ export const useApp = create<State>((set, get) => ({
   accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, watch: null, ordersTurn: 0, ideasTurn: 0, notesTurn: 0, pendingOrder: null,
   marketTab: saved("marketTab", "world"), figures: [],
   screen: saved("screen", { market: "US", sector: "", shariah: false, all_shares: false, rules: [{ field: "revenue_growth", side: "min", value: 10 }, { field: "net_margin", side: "min", value: 10 }, { field: "pe", side: "max", value: 25 }] }),
-  moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim",
+  moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim", moomooTab: "positions", busy: null,
   alerts: null, alerting: null, unseen: 0, eventsTurn: 0,
   set: (p) => {
     set(p);
@@ -61,7 +61,8 @@ export const useApp = create<State>((set, get) => ({
   },
   loadStrategies: async () => set({ strategies: await api("strategies") }),
   loadAi: async () => set({ ai: await api("ai") }),
-  loadMoomoo: async () => set({ moomoo: await api("moomoo"), moomooTurn: get().moomooTurn + 1 }),
+  loadMoomoo: async () => { get().loadBusy().catch(() => {}); set({ moomoo: await api("moomoo"), moomooTurn: get().moomooTurn + 1 }); },
+  loadBusy: async () => set({ busy: await api("busy") }),
   loadAlerts: async () => set({ alerts: await api("alerts") }),
   loadWatch: async () => set({ watch: await api("watchlist") }),
   addWatch: async (w) => { set({ watch: await api("watchlist", "PUT", w) }); get().toast(`${w.symbol} added to your watchlist`); },

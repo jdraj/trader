@@ -11,6 +11,7 @@ import math
 import re
 import socket
 import threading
+from contextlib import contextmanager
 
 from . import db, market
 from .errors import TraderError
@@ -30,7 +31,7 @@ WORDS = {"UNSUBMITTED": "Waiting", "WAITING_SUBMIT": "Waiting", "SUBMITTING": "S
 # ---- Settings ----
 
 def config() -> dict:
-    return {"on": False, "port": 11111, "real": False, "largest": 2000.0, **(db.get_setting("moomoo") or {})}
+    return {"on": False, "port": 11111, "real": False, "largest": 2000.0, "day_loss": 1000.0, **(db.get_setting("moomoo") or {})}
 
 
 def configure(**change) -> dict:
@@ -39,6 +40,11 @@ def configure(**change) -> dict:
         raise TraderError("The port must be between 1 and 65535.")
     if not (math.isfinite(c["largest"]) and c["largest"] > 0):
         raise TraderError("The largest order must be more than zero.")
+    if not (math.isfinite(c["day_loss"]) and c["day_loss"] > 0):
+        raise TraderError("The daily loss limit must be more than zero.")
+    if c["day_loss"] > config()["day_loss"]:
+        from . import runs
+        runs.clear_limit()
     db.set_setting("moomoo", c)
     if not c["on"] or "port" in change:
         _link.close()
@@ -161,7 +167,7 @@ def number(v):
 
 # ---- Reading ----
 
-def _accounts() -> list[dict]:
+def accounts() -> list[dict]:
     out = []
     for a in _ask("trade", "get_acc_list"):
         places = [m for m in a["trdmarket_auth"] if m in MARKETS]
@@ -175,7 +181,7 @@ def _accounts() -> list[dict]:
 
 
 def _account(account_id: str) -> dict:
-    found = next((a for a in _accounts() if a["id"] == account_id), None)
+    found = next((a for a in accounts() if a["id"] == account_id), None)
     if not found:
         raise TraderError("That Moomoo account isn't available. Check which login OpenD is using.")
     return found
@@ -185,14 +191,45 @@ def _where(a: dict) -> dict:
     return {"trd_env": "REAL" if a["real"] else "SIMULATE", "acc_id": int(a["id"])}
 
 
-def _positions(a: dict) -> list[dict]:
+def positions(a: dict) -> list[dict]:
     return [{"symbol": symbol_for(p["code"]), "code": p["code"], "name": p["stock_name"], "qty": number(p["qty"]) or 0, "can_sell": number(p["can_sell_qty"]) or 0,
              "cost": number(p["average_cost"]) or number(p["cost_price"]), "last": number(p["nominal_price"]), "value": number(p["market_val"]),
              "gain": number(p["unrealized_pl"]) if number(p["unrealized_pl"]) is not None else number(p["pl_val"]), "currency": p["currency"], "side": p["position_side"]}
             for p in _ask("trade", "position_list_query", **_where(a)) if number(p["qty"])]
 
 
+_looks = threading.local()
+
+
+@contextmanager
+def one_look():
+    """Within this, a list of orders is read from Moomoo once, not once per ticket. Moomoo limits how often apps may ask."""
+    _looks.orders = {}
+    try:
+        yield
+    finally:
+        _looks.orders = None
+
+
 def _orders(a: dict, history: bool = False) -> list[dict]:
+    seen, key = getattr(_looks, "orders", None), (a["id"], history)
+    if seen is None:
+        return _read_orders(a, history)
+    if key not in seen:
+        seen[key] = _read_orders(a, history)
+    return seen[key]
+
+
+def _change(a: dict, method: str, *args, **kwargs):
+    """Places or cancels an order, after which lists read before are out of date."""
+    try:
+        return _ask("trade", method, *args, **kwargs, **_where(a))
+    finally:
+        if getattr(_looks, "orders", None) is not None:
+            _looks.orders = {}
+
+
+def _read_orders(a: dict, history: bool) -> list[dict]:
     method = "history_order_list_query" if history else "order_list_query"
     return [{"id": str(o["order_id"]), "symbol": symbol_for(o["code"]), "code": o["code"], "name": o["stock_name"],
              "side": "buy" if str(o["trd_side"]).startswith("BUY") else "sell", "type": str(o["order_type"]).replace("_", " ").lower().replace("normal", "limit"),
@@ -207,7 +244,7 @@ def account(account_id: str) -> dict:
     a = _account(account_id)
     funds = _ask("trade", "accinfo_query", currency=a["currency"], **_where(a))[0]
     return {**a, "total": number(funds["total_assets"]), "cash": number(funds["cash"]), "invested": number(funds["market_val"]), "power": number(funds["power"]),
-            "positions": _positions(a), "orders": _orders(a)}
+            "positions": positions(a), "orders": _orders(a)}
 
 
 def status() -> dict:
@@ -215,7 +252,7 @@ def status() -> dict:
     out = {**c, "connected": False, "message": None, "accounts": [], "waiting": len(tickets("waiting"))}
     if c["on"]:
         try:
-            out.update(accounts=_accounts(), connected=True)
+            out.update(accounts=accounts(), connected=True)
         except TraderError as e:
             out["message"] = str(e)
     return out
@@ -227,6 +264,16 @@ def connect_quotes() -> None:
 
 def snapshot(codes: list[str]) -> list[dict]:
     return _ask("quote", "get_market_snapshot", codes)
+
+
+def lot_size(symbol: str, info) -> float:
+    """Lots differ by company in Hong Kong, and only Moomoo knows them."""
+    if not symbol.endswith(".HK"):
+        return max(1, info.lot)
+    lot = number(snapshot([code_for(symbol)])[0]["lot_size"])
+    if not lot:
+        raise TraderError(f"Moomoo didn't say how many {symbol} shares are in a lot.")
+    return lot
 
 
 def quote(symbol: str) -> dict:
@@ -254,7 +301,7 @@ def live_prices() -> list[dict]:
 
 # ---- Tickets ----
 
-def _in_ringgit(value: float, currency: str) -> float:
+def in_ringgit(value: float, currency: str) -> float:
     if currency == "MYR":
         return value
     pair = "MYR=X" if currency == "USD" else f"{currency}MYR=X"
@@ -270,15 +317,19 @@ def _check(t: dict, a: dict) -> None:
         raise TraderError("Real-money orders are switched off. You can allow them in Settings, under Moomoo.")
     if t["side"] == "sell":
         _covered(t, a)
-    elif a["real"]:
-        cost = _in_ringgit(t["qty"] * t["price"], t["currency"])
+        return
+    from . import runs
+    if runs.limit_hit(t["env"]):
+        raise TraderError("Your strategies reached today's loss limit, so Trader won't buy in this kind of account until tomorrow. You can raise the limit in Settings.")
+    if a["real"]:
+        cost = in_ringgit(t["qty"] * t["price"], t["currency"])
         if cost > c["largest"]:
             raise TraderError(f"This order is about RM{cost:,.0f}, above your limit of RM{c['largest']:,.0f} per order. You can change the limit in Settings.")
 
 
 def _covered(t: dict, a: dict) -> None:
     """You can only sell shares you hold that no other open order is already selling."""
-    held = sum(p["qty"] for p in _positions(a) if p["code"] == t["code"] and p["side"] != "SHORT")
+    held = sum(p["qty"] for p in positions(a) if p["code"] == t["code"] and p["side"] != "SHORT")
     promised = sum(o["qty"] - o["filled"] for o in _orders(a) if o["open"] and o["side"] == "sell" and o["code"] == t["code"])
     if t["qty"] > held:
         raise TraderError(f"You hold {held:g} {t['symbol']} in this account, so you can't sell {t['qty']:g}.")
@@ -287,8 +338,8 @@ def _covered(t: dict, a: dict) -> None:
 
 
 def create(account_id: str, symbol: str, side: str, type: str, qty: float, price: float | None = None, stop_loss: float | None = None,
-           reason: str | None = None, source: str = "you") -> dict:
-    """Writes an order for the user to approve. Nothing is sent to Moomoo."""
+           reason: str | None = None, source: str = "you", run: dict | None = None) -> dict:
+    """Writes an order for the user to approve. Nothing is sent to Moomoo. `run` holds the extra columns of an order that a strategy writes."""
     code, a = code_for(symbol), _account(account_id)
     symbol = symbol_for(code)
     if side not in ("buy", "sell") or type not in ("market", "limit"):
@@ -314,13 +365,14 @@ def create(account_id: str, symbol: str, side: str, type: str, qty: float, price
     t = {"account": a["id"], "env": "real" if a["real"] else "paper", "label": a["label"], "symbol": symbol, "code": code, "name": info.name,
          "currency": MARKETS[code.split(".")[0]], "side": side, "type": type, "qty": float(qty), "price": at,
          "price_source": "Your limit" if type == "limit" else q["source"], "stop_loss": stop_loss, "reason": reason, "source": source,
-         "created": db.now(), "stop_state": "waiting" if stop_loss else None}
-    _check(t, a)
+         "created": db.now(), "stop_state": "waiting" if stop_loss else None, **(run or {})}
+    if not (run and side == "sell"):  # a run's own stop loss covers its shares until the sale is approved
+        _check(t, a)
     return ticket(db.run(f"INSERT INTO tickets({','.join(t)}) VALUES({','.join('?' * len(t))})", tuple(t.values())))
 
 
 def _expire() -> None:
-    db.run("UPDATE tickets SET status='expired', message='Not approved within 30 minutes' WHERE status='waiting' AND created<?", (db.now() - VALID_FOR,))
+    db.run("UPDATE tickets SET status='expired', message='Not approved in time' WHERE status='waiting' AND COALESCE(expires, created+?)<?", (VALID_FOR, db.now()))
 
 
 def ticket(ticket_id: int) -> dict:
@@ -340,7 +392,7 @@ def tickets(status: str | None = None) -> list[dict]:
 def stops_to_place() -> int:
     """Stop losses that this app still has to send to Moomoo, which it can only do while it is open."""
     return db.row("SELECT COUNT(*) AS n FROM tickets WHERE stop_loss IS NOT NULL AND (status IN ('sending','sent','unclear') "
-                  "OR (status='filled' AND stop_state IN ('waiting','sending')))")["n"]
+                  "OR (status='filled' AND stop_state IN ('waiting','sending','releasing','released')))")["n"]
 
 
 def dismiss(ticket_id: int) -> dict:
@@ -348,7 +400,7 @@ def dismiss(ticket_id: int) -> dict:
     return ticket(ticket_id)
 
 
-def _claim(ticket_id: int, column: str, old: str, new: str) -> bool:
+def claim(ticket_id: int, column: str, old: str, new: str) -> bool:
     """Moves a ticket on only if nobody else has, so two clicks can't send two orders."""
     with db.connect() as c:
         return c.execute(f"UPDATE tickets SET {column}=? WHERE id=? AND {column}=?", (new, ticket_id, old)).rowcount == 1
@@ -363,13 +415,26 @@ def _tag(ticket_id: int, kind: str = "") -> str:
     return f"trader-{began}-{ticket_id}{kind}"
 
 
+def _stop_tag(t: dict) -> str:
+    return _tag(t["id"], f"s{t['stop_n'] or ''}")  # numbered, because a stop loss can be cancelled and placed again
+
+
 def _own(r: dict, tag: str) -> str | None:
     """The new order's number, unless the reply describes some other order. `follow` then finds it by its tag."""
     return None if isinstance(r.get("remark"), str) and r["remark"] != tag else str(r["order_id"])
 
 
+_approving = threading.RLock()
+
+
 def approve(ticket_id: int) -> dict:
-    """Sends an order to Moomoo. Only the approval dialog calls this."""
+    """Sends an order to Moomoo. Only the user calls this, with the approval dialog or the button on the notification."""
+    with _approving:
+        return _approve(ticket_id)
+
+
+def _approve(ticket_id: int) -> dict:
+    from . import runs
     t = ticket(ticket_id)
     if t["status"] != "waiting":
         raise TraderError("This order is no longer waiting for approval.")
@@ -380,15 +445,19 @@ def approve(ticket_id: int) -> dict:
             db.run("UPDATE tickets SET price=?, price_source=? WHERE id=? AND status='waiting'", (q["price"], q["source"], ticket_id))
             raise TraderError(f"The price moved from {t['price']:g} to {q['price']:g} since this was written. Check the new figures, then approve again.")
         t["price"] = q["price"]
-        if t["stop_loss"] and t["stop_loss"] >= t["price"]:
+        if t["side"] == "buy" and (t["stop_loss"] or t["watch_stop"] or 0) >= t["price"]:
             raise TraderError(f"The price is now {t['price']:g}, at or below your stop loss. Dismiss this order and write a new one.")
+    if t["run_id"] and t["side"] == "sell":
+        if a["real"] and not config()["real"]:
+            raise TraderError("Real-money orders are switched off. You can allow them in Settings, under Moomoo.")
+        runs.release(t, a)
     _check(t, a)
-    if not _claim(ticket_id, "status", "waiting", "sending"):
+    if not claim(ticket_id, "status", "waiting", "sending"):
         raise TraderError("This order was already handled.")
     db.run("UPDATE tickets SET sent=? WHERE id=?", (db.now(), ticket_id))
     try:
-        r = _ask("trade", "place_order", price=t["price"], qty=t["qty"], code=t["code"], trd_side=t["side"].upper(),
-                 order_type="NORMAL" if t["type"] == "limit" else "MARKET", time_in_force="DAY", remark=_tag(ticket_id), **_where(a))[0]
+        r = _change(a, "place_order", price=t["price"], qty=t["qty"], code=t["code"], trd_side=t["side"].upper(),
+                 order_type="NORMAL" if t["type"] == "limit" else "MARKET", time_in_force="DAY", remark=_tag(ticket_id))[0]
         db.run("UPDATE tickets SET status='sent', order_id=? WHERE id=?", (_own(r, _tag(ticket_id)), ticket_id))
     except Unclear as e:
         db.run("UPDATE tickets SET status='unclear', message=? WHERE id=?", (str(e), ticket_id))
@@ -412,8 +481,13 @@ def _find(a: dict, order_id: str | None, tag: str) -> dict | None:
     return None
 
 
-def follow(t: dict) -> None:
-    """Brings a ticket up to date with Moomoo, and places its stop loss once the shares are bought."""
+def find_stop(t: dict, a: dict) -> dict | None:
+    return _find(a, t["stop_order_id"], _stop_tag(t))
+
+
+def follow(t: dict, tell: bool = False) -> None:
+    """Brings a ticket up to date with Moomoo, and places its stop loss once the shares are bought. `tell` when nobody is watching."""
+    began = t["status"]
     if t["status"] == "sending" and db.now() - (t["sent"] or 0) > 60:  # the app closed in the middle of sending
         db.run("UPDATE tickets SET status='unclear', message='The app closed while sending this' WHERE id=? AND status='sending'", (t["id"],))
         t = ticket(t["id"])
@@ -428,10 +502,15 @@ def follow(t: dict) -> None:
         elif t["status"] == "unclear" and db.now() - t["sent"] > 180:
             db.run("UPDATE tickets SET message=? WHERE id=?", ("Moomoo has no record of this order. Check the Moomoo app before trying again.", t["id"]))
         t = ticket(t["id"])
+        if t["run_id"]:
+            from . import runs
+            runs.sent(t)
+            if tell and t["status"] != began and t["status"] in ("filled", "failed", "cancelled"):
+                _tell(t)
     if t["status"] == "filled" and t["stop_state"] == "waiting":
         place_stop(t, a or _account(t["account"]))
     elif t["stop_state"] in ("unclear", "sending"):
-        o = _find(a or _account(t["account"]), None, _tag(t["id"], "s"))
+        o = _find(a or _account(t["account"]), None, _stop_tag(t))
         if o:
             db.run("UPDATE tickets SET stop_state='placed', stop_order_id=?, stop_message=NULL WHERE id=?", (o["id"], t["id"]))
         elif t["stop_state"] == "sending" and _busy.acquire(blocking=False):  # nobody is sending it now, so the app closed halfway
@@ -439,6 +518,25 @@ def follow(t: dict) -> None:
             db.run("UPDATE tickets SET stop_state='unclear', stop_message='Check the Moomoo app for a stop order' WHERE id=? AND stop_state='sending'", (t["id"],))
     elif t["status"] in ("cancelled", "failed") and t["stop_state"] == "waiting":
         db.run("UPDATE tickets SET stop_state=NULL WHERE id=?", (t["id"],))
+    elif t["run_id"] and t["stop_state"] in ("placed", "releasing", "released") and _approving.acquire(blocking=False):
+        try:
+            from . import runs
+            a = a or _account(t["account"])
+            runs.follow_stop(ticket(t["id"]), a)
+            t = ticket(t["id"])
+            if t["stop_state"] == "waiting":
+                place_stop(t, a)
+        finally:
+            _approving.release()
+
+
+def _tell(t: dict) -> None:
+    from . import alerts
+    what = f"{t['filled'] or t['qty']:g} {t['symbol']}"
+    if t["status"] == "filled":
+        alerts.tell(f"{'Bought' if t['side'] == 'buy' else 'Sold'} {what}", f"At {t['fill_price'] or t['price']:,.6g}. {t['label']}.", "order", t["symbol"])
+    else:
+        alerts.tell(f"Order to {t['side']} {what} {'was cancelled' if t['status'] == 'cancelled' else 'was not accepted'}", f"{t['message'] or 'Moomoo gave no reason.'} {t['label']}.", "order", t["symbol"])
 
 
 _busy = threading.Lock()
@@ -451,20 +549,26 @@ def place_stop(t: dict, a: dict) -> None:
 
 def _place_stop(t: dict, a: dict) -> None:
     """The stop loss is part of the ticket the user approved. It sits at Moomoo, so it works with this app closed."""
-    before = t["stop_state"]
-    if not _claim(t["id"], "stop_state", before, "sending"):
+    before, qty = t["stop_state"], t["filled"]
+    if t["run_id"]:
+        from . import runs
+        qty = min(qty, runs.held(t["run_id"]))  # part of them may be sold by now
+        if not qty:
+            db.run("UPDATE tickets SET stop_state=NULL WHERE id=? AND stop_state=?", (t["id"], before))
+            return
+    if not claim(t["id"], "stop_state", before, "sending"):
         return
     try:
         try:
-            _covered({**t, "qty": t["filled"]}, a)
+            _covered({**t, "qty": qty}, a)
         except TraderError as e:
             if isinstance(e, Unclear) or db.now() - (t["stop_tried"] or db.now()) < 120:  # new shares can take a moment to show up
                 db.run("UPDATE tickets SET stop_state=?, stop_tried=COALESCE(stop_tried,?) WHERE id=?", (before, db.now(), t["id"]))
                 return
             raise
-        r = _ask("trade", "place_order", price=t["stop_loss"], aux_price=t["stop_loss"], qty=t["filled"], code=t["code"], trd_side="SELL",
-                 order_type="STOP", time_in_force="GTC", remark=_tag(t["id"], "s"), **_where(a))[0]
-        change = ("placed", _own(r, _tag(t["id"], "s")), None)
+        r = _change(a, "place_order", price=t["stop_loss"], aux_price=t["stop_loss"], qty=qty, code=t["code"], trd_side="SELL",
+                 order_type="STOP", time_in_force="GTC", remark=_stop_tag(t))[0]
+        change = ("placed", _own(r, _stop_tag(t)), None)
     except Unclear as e:
         change = ("unclear", None, str(e))
     except TraderError as e:
@@ -488,25 +592,39 @@ def retry_stop(ticket_id: int) -> dict:
 
 def cancel(account_id: str, order_id: str) -> dict:
     a = _account(account_id)
-    _ask("trade", "modify_order", "CANCEL", order_id, 0, 0, **_where(a))
+    _change(a, "modify_order", "CANCEL", order_id, 0, 0)
     return {"ok": True}
+
+
+def cancel_ticket(t: dict) -> bool:
+    """Cancels an order this app sent, if any of it is still open."""
+    a = _account(t["account"])
+    o = _find(a, t["order_id"], _tag(t["id"]))
+    if o and o["open"]:
+        cancel(a["id"], o["id"])
+        return True
+    if not o:
+        raise TraderError("Moomoo has no record of it yet. Check the Moomoo app.")
+    return False
 
 
 def tick() -> None:
     if not config()["on"]:
         return
     due = db.rows("SELECT * FROM tickets WHERE status IN ('sending','sent','unclear') OR (status='filled' AND stop_state IN ('waiting','sending','unclear')) "
+                  "OR (run_id IS NOT NULL AND stop_state IN ('placed','releasing','released')) "
                      "ORDER BY id DESC LIMIT 30")
     if not due:
         return
     try:
-        _accounts()
+        accounts()
     except TraderError:
         return  # not connected right now
-    for t in due:
-        if db.now() - t["created"] > 7 * 86400 and t["status"] != "filled":
-            continue
-        try:
-            follow(t)
-        except TraderError as e:
-            log.warning("Couldn't check ticket %s: %s", t["id"], e)
+    with one_look():
+        for t in due:
+            if db.now() - t["created"] > 7 * 86400 and t["status"] != "filled":
+                continue
+            try:
+                follow(t, tell=True)
+            except TraderError as e:
+                log.warning("Couldn't check ticket %s: %s", t["id"], e)

@@ -28,4 +28,4 @@ export function toChartTime(t: number, timeZone: string) {
     .formatToParts(new Date(t * 1000)).map((x) => [x.type, x.value]));
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) / 1000;
 }
-export const sourceName = (s: string) => (s === "you" ? "You" : s === "ai" ? "Assistant" : s.replace("automation: ", ""));
+export const sourceName = (s: string) => (s === "you" ? "You" : s === "ai" ? "Assistant" : s.replace(/^(automation|strategy): /, ""));

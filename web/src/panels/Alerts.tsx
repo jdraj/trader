@@ -48,9 +48,9 @@ export function AlertEditor() {
 }
 
 /** Opens what an alert was about. */
-export function openEvent(e: Pick<AlertEvent, "kind" | "symbol">) {
+export function openEvent(e: Pick<AlertEvent, "kind" | "symbol" | "ticket_id">) {
   const s = useApp.getState();
-  if (e.kind === "order") s.set({ view: "accounts", accountsTab: "moomoo" });
+  if (e.kind === "order") s.set({ view: "accounts", accountsTab: "moomoo", ...(e.ticket_id && { reviewing: e.ticket_id }) });
   else if (e.kind === "news" || !e.symbol) s.set({ view: "alerts" });
   else s.set({ symbol: e.symbol, view: "chart" });
 }
@@ -65,6 +65,7 @@ export function useAlertNews() {
         last = r.latest;
         if (r.unseen !== s.unseen) s.set({ unseen: r.unseen });
         if (r.events.length) { s.loadAlerts().catch(() => {}); s.set({ eventsTurn: s.eventsTurn + 1 }); }
+        if (r.events.some((e) => e.kind === "order")) s.loadMoomoo().catch(() => {});
         for (const e of r.events) if (Date.now() / 1000 - e.created < 15 && (!window.desktop || document.hasFocus())) s.toast(`${e.title}. ${e.text}`, false, "bell");
       } catch { /* the server is restarting */ }
       if (!stopped) timer = window.setTimeout(run, 3000);
