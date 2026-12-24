@@ -17,7 +17,10 @@ TOKEN = "github_pat_test_1234567890"
 
 
 class GitHub:
-    """Stands in for GitHub: checks the key, lists the release's files and hands them over from a second address."""
+    """Stands in for GitHub: checks the key, lists the release's files and redirects to them.
+
+    Everything is on 127.0.0.1: Windows tries IPv6 first for "localhost" and loses about 2 seconds per connection.
+    """
 
     def __init__(self, tmp):
         self.files, self.ids, self.next, self.tmp, self.downloads, self.leaked = {}, {}, 1, tmp, [], False
@@ -37,7 +40,7 @@ class GitHub:
                 name = next(n for n, i in outer.ids.items() if i == int(self.path.split("/")[-1]))
                 outer.downloads.append(name)
                 self.send_response(302)
-                self.send_header("Location", f"http://localhost:{outer.http.server_port}/file/{name}")
+                self.send_header("Location", f"http://127.0.0.1:{outer.http.server_port}/file/{name}")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -84,7 +87,7 @@ def connected(github):
 
 
 def test_downloads_once_then_only_what_changed(connected):
-    assert not connected.leaked  # the key never goes to the address that serves the files
+    assert not connected.leaked  # the key is never passed on when GitHub redirects to a file
     assert brain.brief() == {"price": 100}
     assert not brain.sync()
     connected.downloads.clear()
