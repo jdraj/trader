@@ -41,6 +41,15 @@ async function main() {
   const test = await call(page, "POST", "backtest", { strategy_id: made.data.id, symbol: "DEMO:TREND", interval: "1d" });
   assert.equal(test.status, 200, JSON.stringify(test.data)); // the strategy runs in its own Python process
   await shot(page, "chart");
+  await page.getByRole("complementary", { name: "Watchlist" }).getByRole("button", { name: "Add" }).click();
+  await page.getByLabel("Search symbols").fill("demo:ch");
+  await page.getByLabel("Search symbols").press("Enter");
+  await page.getByRole("complementary", { name: "Watchlist" }).getByText("DEMO:CHOP").waitFor();
+  await shot(page, "add");
+  await page.getByRole("button", { name: "Close" }).click();
+  // Needs Yahoo, which can be down, so it is only reported.
+  const live = await call(page, "GET", "search?q=maybank"), prices = await call(page, "POST", "chart", { symbol: "1155.KL", interval: "1d" });
+  console.log(`    live search: ${live.data[0]?.symbol ?? JSON.stringify(live.data)}, live prices: ${prices.data.close?.at(-1) ?? JSON.stringify(prices.data)}`);
   console.log("ok  charts and Python strategies work");
 
   // Closing asks first when a strategy is running.

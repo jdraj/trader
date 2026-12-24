@@ -11,6 +11,7 @@ const saved = <T,>(key: string, fallback: T): T => {
 };
 const keep = (key: string, v: unknown) => localStorage.setItem(key, JSON.stringify(v));
 
+export interface Watched { symbol: string; name: string }
 interface Toast { id: number; text: string; bad?: boolean }
 interface State {
   view: View; theme: "dark" | "light"; safeColors: boolean; navOpen: boolean; watchOpen: boolean; side: "order" | "assistant"; sideOpen: boolean;
@@ -18,12 +19,13 @@ interface State {
   drawings: Record<string, Drawings>; aiLevels: Record<string, Level[]>;
   shownTrades: { symbol: string; interval: string; name: string; trades: Trade[] } | null;
   accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
-  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: boolean; ordersTurn: number; ideasTurn: number; notesTurn: number;
+  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: false | "open" | "add"; watch: Watched[] | null; ordersTurn: number; ideasTurn: number; notesTurn: number;
   moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo";
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
   set: (p: Partial<State>) => void;
   toast: (text: string, bad?: boolean) => void;
-  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>;
+  loadAccounts: () => Promise<void>; loadStrategies: () => Promise<void>; loadAi: () => Promise<void>; loadMoomoo: () => Promise<void>; loadWatch: () => Promise<void>;
+  addWatch: (w: Watched) => Promise<void>; removeWatch: (symbol: string) => Promise<void>;
   draw: (symbol: string, d: Drawings) => void;
 }
 const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "symbol", "interval", "studies", "accountId", "drawings"] as const;
@@ -34,7 +36,7 @@ export const useApp = create<State>((set, get) => ({
   symbol: saved("symbol", "DEMO:TREND"), interval: saved("interval", "1d"), mode: "none",
   studies: saved("studies", [{ name: "ema", params: { length: 20, source: "close" } }, { name: "rsi", params: { length: 14, source: "close" } }]),
   drawings: saved("drawings", {}), aiLevels: {}, shownTrades: null,
-  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, ordersTurn: 0, ideasTurn: 0, notesTurn: 0, pendingOrder: null,
+  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, watch: null, ordersTurn: 0, ideasTurn: 0, notesTurn: 0, pendingOrder: null,
   moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim",
   set: (p) => {
     set(p);
@@ -55,6 +57,9 @@ export const useApp = create<State>((set, get) => ({
   loadStrategies: async () => set({ strategies: await api("strategies") }),
   loadAi: async () => set({ ai: await api("ai") }),
   loadMoomoo: async () => set({ moomoo: await api("moomoo"), moomooTurn: get().moomooTurn + 1 }),
+  loadWatch: async () => set({ watch: await api("watchlist") }),
+  addWatch: async (w) => { set({ watch: await api("watchlist", "PUT", w) }); get().toast(`${w.symbol} added to your watchlist`); },
+  removeWatch: async (symbol) => set({ watch: await api(`watchlist?symbol=${encodeURIComponent(symbol)}`, "DELETE") }),
   draw: (symbol, d) => get().set({ drawings: { ...get().drawings, [symbol]: d } }),
 }));
 

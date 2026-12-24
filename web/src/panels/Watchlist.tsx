@@ -2,13 +2,12 @@ import { useEffect, useState } from "react";
 import { api, usePolled } from "../api";
 import { Sparkline } from "../charts/viz";
 import { price, signedPercent, tone } from "../format";
-import { attempt, useApp } from "../store";
+import { attempt, useApp, type Watched } from "../store";
 import { Button, Icon } from "../ui";
 
-interface Item { symbol: string; name: string }
 interface Quote { price: number; change_percent: number | null; spark: number[] }
 
-function Row({ item, index, onRemove }: { item: Item; index: number; onRemove: () => void }) {
+function Row({ item, index, onRemove }: { item: Watched; index: number; onRemove: () => void }) {
   const { symbol, set } = useApp();
   const [ready, setReady] = useState(index < 3);
   useEffect(() => { const t = setTimeout(() => setReady(true), index * 250); return () => clearTimeout(t); }, []); // spread the first downloads out
@@ -24,14 +23,13 @@ function Row({ item, index, onRemove }: { item: Item; index: number; onRemove: (
   );
 }
 export function Watchlist() {
-  const { symbol } = useApp();
-  const { data, reload } = usePolled<Item[]>(() => api("watchlist"), "watchlist");
-  const has = data?.some((x) => x.symbol === symbol);
+  const { watch, loadWatch, removeWatch, set } = useApp();
+  useEffect(() => { attempt(loadWatch); }, []);
   return (
     <aside className="watchlist panel" aria-label="Watchlist"><header><h2>Watchlist</h2>
-      {data && !has && <Button small icon="plus" onClick={() => attempt(async () => { await api("watchlist", "PUT", { symbol }); reload(); })}>Add {symbol}</Button>}</header>
-      <ul>{data?.map((x, i) => <Row key={x.symbol} item={x} index={i} onRemove={() => attempt(async () => { await api(`watchlist?symbol=${encodeURIComponent(x.symbol)}`, "DELETE"); reload(); })} />)}</ul>
-      {data?.length === 0 && <p className="empty">Search for a symbol, then add it here.</p>}
+      <Button small icon="plus" onClick={() => set({ searchOpen: "add" })}>Add</Button></header>
+      <ul>{watch?.map((x, i) => <Row key={x.symbol} item={x} index={i} onRemove={() => attempt(() => removeWatch(x.symbol))} />)}</ul>
+      {watch?.length === 0 && <p className="empty">Click Add to follow a stock, currency or coin.</p>}
     </aside>
   );
 }
