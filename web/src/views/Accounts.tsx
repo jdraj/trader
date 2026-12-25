@@ -4,7 +4,7 @@ import { palette } from "../charts/theme";
 import { Allocation, ResultBars, TimeChart } from "../charts/viz";
 import { money, percent, signedMoney, signedPercent, tone, when } from "../format";
 import { MoomooAccounts } from "../panels/Moomoo";
-import { Orders, Positions } from "../panels/Orders";
+import { OpenOrders, openRows, Orders, Positions } from "../panels/Orders";
 import { StopEverything } from "../panels/Runs";
 import { attempt, useApp } from "../store";
 import type { Account, Automation, Costs, Order, Point } from "../types";
@@ -58,9 +58,9 @@ function Simulation({ tabs }: { tabs: React.ReactNode }) {
             <dl className="summary"><div><dt>Realised result</dt><dd className={tone(a.stats.realized)}>{signedMoney(a.stats.realized, a.currency)}</dd></div><div><dt>Closed trades won</dt><dd>{a.stats.closed ? `${a.stats.wins} of ${a.stats.closed} (${percent((100 * a.stats.wins) / a.stats.closed, 0)})` : "None yet"}</dd></div><div><dt>Fees paid</dt><dd>{money(a.stats.fees, a.currency)}</dd></div></dl></section>
           <section className="panel pad"><h2>Results by trade</h2>{closed.length ? <ResultBars currency={a.currency} items={closed.map((o) => ({ label: `${o.symbol}, ${when(o.filled_at!)}`, value: o.realized! }))} /> : <p className="empty">Close a position to see results here.</p>}</section>
         </div>
-        <section className="panel"><Tabs label="Account details" value={tab} onChange={setTab} options={[["positions", "Positions", a.positions.length], ["orders", "Open orders", orders.filter((o) => o.status === "open").length], ["history", "History"], ["automations", "Automations", mine.filter((x) => x.active).length]]}
+        <section className="panel"><Tabs label="Account details" value={tab} onChange={setTab} options={[["positions", "Positions", a.positions.length], ["orders", "Open orders", openRows(orders.filter((o) => o.status === "open")).length], ["history", "History"], ["automations", "Automations", mine.filter((x) => x.active).length]]}
           end={<><Button small onClick={() => setAsk("reset")}>Reset</Button><Button small onClick={() => setAsk("delete")}>Delete</Button></>} />
-          {tab === "positions" && <Positions account={a} orders={orders} />}{tab === "orders" && <Orders open rows={orders.filter((o) => o.status === "open")} />}{tab === "history" && <Orders rows={orders.filter((o) => o.status !== "open")} />}
+          {tab === "positions" && <Positions account={a} orders={orders} />}{tab === "orders" && <OpenOrders orders={orders.filter((o) => o.status === "open")} />}{tab === "history" && <Orders rows={orders.filter((o) => o.status !== "open")} />}
           {tab === "automations" && <Table label="Automations" rows={mine} id={(x) => x.id} empty="Open a strategy and choose Run to start one." columns={[
             { key: "name", title: "Strategy", cell: (x) => x.name }, { key: "symbol", title: "Symbol", cell: (x) => x.symbol }, { key: "interval", title: "Bars", cell: (x) => x.interval },
             { key: "message", title: "Latest", cell: (x) => x.message }, { key: "act", title: "", cell: (x) => x.active ? <Button small onClick={() => attempt(async () => { await api(`automations?id=${x.id}`, "DELETE"); reload(); }, "Automation stopped")}>Stop</Button> : <span className="chip">Stopped</span> }]} />}
