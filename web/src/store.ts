@@ -21,7 +21,7 @@ const upgrade = (d: OldDrawings | Shape[]): Shape[] => Array.isArray(d) ? d : [
 export interface Watched { symbol: string; name: string }
 interface Toast { id: number; text: string; bad?: boolean; icon?: string }
 interface State {
-  view: View; theme: "dark" | "light"; safeColors: boolean; navOpen: boolean; watchOpen: boolean; side: "order" | "assistant"; sideOpen: boolean;
+  view: View; theme: "dark" | "light"; safeColors: boolean; navOpen: boolean; watchOpen: boolean; side: "order" | "assistant"; sideOpen: boolean; cautionSeen: boolean;
   symbol: string; interval: string; studies: Study[]; mode: Mode;
   drawings: Record<string, Shape[]>; aiLevels: Record<string, Level[]>;
   /** The chart being worked on is `symbol`, `interval` and `studies`. The others are kept in `cells`. */
@@ -41,11 +41,11 @@ interface State {
   draw: (symbol: string, d: Shape[]) => void;
   cellAt: (i: number) => Cell; pickCell: (i: number) => void; setCell: (i: number, c: Partial<Cell>) => void; setGrid: (g: Grid) => void; saveLayout: (name: string) => void; openLayout: (l: Layout) => void;
 }
-const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "symbol", "interval", "studies", "accountId", "drawings", "grid", "cells", "cell", "linked", "bottomOpen", "layouts", "marketTab", "screen"] as const;
+const PERSIST = ["view", "safeColors", "navOpen", "watchOpen", "side", "sideOpen", "cautionSeen", "symbol", "interval", "studies", "accountId", "drawings", "grid", "cells", "cell", "linked", "bottomOpen", "layouts", "marketTab", "screen"] as const;
 
 export const useApp = create<State>((set, get) => ({
   view: saved("view", "chart"), theme: (localStorage.getItem("theme") as "dark") || "dark", safeColors: saved("safeColors", false),
-  navOpen: saved("navOpen", true), watchOpen: saved("watchOpen", true), side: saved("side", "assistant"), sideOpen: saved("sideOpen", true),
+  navOpen: saved("navOpen", true), watchOpen: saved("watchOpen", true), side: saved("side", "assistant"), sideOpen: saved("sideOpen", true), cautionSeen: saved("cautionSeen", false),
   symbol: saved("symbol", "DEMO:TREND"), interval: saved("interval", "1d"), mode: "none",
   studies: saved("studies", [{ name: "ema", params: { length: 20, source: "close" } }, { name: "rsi", params: { length: 14, source: "close" } }]),
   drawings: Object.fromEntries(Object.entries(saved<Record<string, OldDrawings | Shape[]>>("drawings", {})).map(([k, v]) => [k, upgrade(v)])),
