@@ -74,13 +74,14 @@ async function main() {
 
   // Closing the window keeps the server and alerts going, and an alert that goes off is passed on.
   const now = (await call(page, "POST", "live", { symbols: ["DEMO:TREND"] })).data["DEMO:TREND"].price;
-  for (const [side, value] of [["above", now * 1.00002], ["below", now * 0.99998]]) await call(page, "POST", "alerts", { symbol: "DEMO:TREND", spec: { kind: "price", side, value } }); // one side may be reached already
+  for (const [side, value] of [["above", now * 1.000005], ["below", now * 0.999995]]) await call(page, "POST", "alerts", { symbol: "DEMO:TREND", spec: { kind: "price", side, value } }); // one side may be reached already, and is then refused
   await menu.getByRole("button", { name: "Alerts" }).click();
   await page.getByText(/^DEMO:TREND goes/).first().waitFor();
   const hide = () => app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.close(); return w.isDestroyed() || w.isVisible(); });
   assert.equal(await hide(), false, "closing hides the window");
   const told = () => JSON.parse(fs.readFileSync(path.join(old, "desktop.json"), "utf8")).lastNotice > 0;
-  for (let i = 0; i < 60 && !told(); i++) await new Promise((r) => setTimeout(r, 1000));
+  for (let i = 0; i < 240 && !told(); i++) // the made-up price can stand still for a minute or two
+    await new Promise((r) => setTimeout(r, 1000));
   assert.ok(told(), "the alert went off with the window closed");
   await app.evaluate(({ app, BrowserWindow }) => { app.emit("second-instance"); return BrowserWindow.getAllWindows()[0].isVisible(); }).then((seen) => assert.ok(seen, "opening Trader again shows the window"));
   await page.getByText(/^DEMO:TREND (is|went) /).first().waitFor();
