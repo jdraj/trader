@@ -83,8 +83,14 @@ def orders(account_id: int, limit: int = 200) -> list[dict]:
                    "id DESC LIMIT ?", (account_id, limit))
 
 
+def _forget_notes(c, account_id: int) -> None:
+    """Order numbers can be used again after a reset, so journal notes about the old ones have to go."""
+    c.execute("DELETE FROM journal_notes WHERE key IN (SELECT 's' || id FROM orders WHERE account_id=?)", (account_id,))
+
+
 def reset_account(account_id: int) -> dict:
     with db.LOCK, db.connect() as c:
+        _forget_notes(c, account_id)
         c.execute("DELETE FROM orders WHERE account_id=?", (account_id,))
         c.execute("DELETE FROM positions WHERE account_id=?", (account_id,))
         c.execute("DELETE FROM equity_history WHERE account_id=?", (account_id,))
@@ -98,7 +104,9 @@ def reset_account(account_id: int) -> dict:
 def delete_account(account_id: int) -> None:
     with db.LOCK:
         _account_row(account_id)
-        db.run("DELETE FROM accounts WHERE id=?", (account_id,))
+        with db.connect() as c:
+            _forget_notes(c, account_id)
+            c.execute("DELETE FROM accounts WHERE id=?", (account_id,))
 
 
 def _live_price(symbol, frame) -> float | None:

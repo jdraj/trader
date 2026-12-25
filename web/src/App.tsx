@@ -17,7 +17,8 @@ import Settings from "./views/Settings";
 const Strategies = lazy(() => import("./views/Strategies"));
 const Research = { markets: lazy(() => import("./views/Markets")), company: lazy(() => import("./views/Company")), screener: lazy(() => import("./views/Screener")) };
 const Options = lazy(() => import("./views/Options"));
-const NAV: [View, string][] = [["markets", "Markets"], ["chart", "Chart"], ["options", "Options"], ["company", "Company"], ["screener", "Screener"], ["news", "Ideas and news"], ["strategies", "Strategies"], ["alerts", "Alerts"], ["accounts", "Accounts"], ["settings", "Settings"]];
+const Journal = lazy(() => import("./views/Journal"));
+const NAV: [View, string][] = [["markets", "Markets"], ["chart", "Chart"], ["options", "Options"], ["company", "Company"], ["screener", "Screener"], ["news", "Ideas and news"], ["strategies", "Strategies"], ["alerts", "Alerts"], ["accounts", "Accounts"], ["journal", "Journal"], ["settings", "Settings"]];
 
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 5v22M22 5v22" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /><rect x="6.5" y="12" width="7" height="10" rx="2" fill="currentColor" /><rect x="18.5" y="9" width="7" height="10" rx="2" fill="var(--accent)" /></svg>
@@ -58,6 +59,7 @@ export default function App() {
         {s.view === "news" && <News />}
         {s.view === "alerts" && <Alerts />}
         {s.view === "accounts" && <Accounts />}
+        {s.view === "journal" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Journal /></Suspense>}
         {s.view === "settings" && <Settings />}
       </main>
       <Strip />

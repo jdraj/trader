@@ -251,6 +251,19 @@ def _read_orders(a: dict, history: bool) -> list[dict]:
             for o in _ask("trade", method, **_where(a))]
 
 
+def past_orders(a: dict, start: str, end: str) -> list[dict]:
+    """Every order between two days that filled, at least in part. Moomoo answers for at most 90 days at a time."""
+    rows = _ask("trade", "history_order_list_query", start=start, end=end, **_where(a))
+    return [{"id": str(o["order_id"]), "code": o["code"], "name": o["stock_name"], "side": str(o["trd_side"]), "qty": number(o["dealt_qty"]), "price": number(o["dealt_avg_price"]),
+             "currency": o["currency"], "remark": o["remark"], "placed": o["create_time"], "updated": o["updated_time"], "full": o["order_status"] == "FILLED_ALL"}
+            for o in rows if number(o["dealt_qty"]) and number(o["dealt_avg_price"]) and o["order_status"] != "FILL_CANCELLED"]
+
+
+def order_fees(a: dict, order_ids: list[str]) -> dict[str, float]:
+    """What Moomoo charged for each order, for up to 400 orders. Paper accounts have no fees."""
+    return {str(r["order_id"]): number(r["fee_amount"]) for r in _ask("trade", "order_fee_query", order_id_list=order_ids, **_where(a)) if number(r["fee_amount"]) is not None}
+
+
 def account(account_id: str) -> dict:
     a = _account(account_id)
     funds = _ask("trade", "accinfo_query", currency=a["currency"], **_where(a))[0]
