@@ -135,3 +135,17 @@ export interface Journal {
   trades: JournalTrade[]; open: { key: string; symbol: string; held: number; currency: string; taken: number | null }[]; missing: { symbol: string; qty: number }[]; no_fees: number; setups: string[]; few: number;
   sync: { running: boolean; error: string | null; last: number | null; on: boolean; auto: boolean };
 }
+
+export type RiskLevel = "low" | "medium" | "high";
+export type PortfolioRole = "world" | "country" | "industry" | "bonds" | "gold" | "company" | "coin";
+export interface PortfolioAsk { amount: number; currency: string; years: "short" | "middle" | "long"; spending: number | null; most_loss: number | null; markets: string[]; wishes: string }
+export interface PortfolioPlan {
+  amount: number; limited: boolean; invested: number; swing: number; bad_year: number; bad_year_money: number; annual: number; annual_without_coins: number | null; worst_fall: number; worst_year: number;
+  too_dear: string[]; line: number[]; holdings: { symbol: string; weight: number; value: number; qty: number }[];
+}
+export interface SuggestedPortfolio {
+  id: number; created: number; ask: PortfolioAsk; plans: Record<RiskLevel, PortfolioPlan>; fits: RiskLevel; free: number; aside: number; times: number[]; world: { annual: number; worst_fall: number; worst_year: number; line: number[] };
+  holdings: { symbol: string; name: string; role: PortfolioRole; reason: string; currency: string; price: number; lot: number; lot_sure: boolean; smallest: number; swing: number }[];
+  words: { summary: string; low: string; medium: string; high: string; risks: string[] } | null; model: string | null; simulated?: Partial<Record<RiskLevel, number[]>>;
+}
+export interface PortfolioPage { building: boolean; error: string | null; last_ask: PortfolioAsk | null; saved: { id: number; created: number; amount: number; currency: string }[]; current: SuggestedPortfolio | null }

@@ -17,7 +17,7 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
   const up = (p: Partial<Draft>) => setDraft({ ...draft, ...p });
   const filled = useRef("");
   useEffect(() => { // an idea can fill in the ticket; otherwise start fresh, as prices from one symbol mean nothing on another
-    if (s.pendingOrder?.symbol === s.symbol) { setDraft({ ...emptyDraft, side: s.pendingOrder.side, stop: s.pendingOrder.stop, target: s.pendingOrder.target }); s.set({ pendingOrder: null }); }
+    if (s.pendingOrder?.symbol === s.symbol) { setDraft({ ...emptyDraft, side: s.pendingOrder.side, stop: s.pendingOrder.stop, target: s.pendingOrder.target, qty: s.pendingOrder.qty ?? null }); s.set({ pendingOrder: null }); }
     else if (filled.current !== s.symbol) setDraft(emptyDraft);
     filled.current = s.symbol;
   }, [s.symbol, s.pendingOrder]);

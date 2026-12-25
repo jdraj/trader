@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, lessons, market, news, notes, odds, options, paper, runs, strategies, study, suggestions
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, lessons, market, news, notes, odds, options, paper, portfolio, runs, strategies, study, suggestions
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -309,6 +309,11 @@ class CheckMyHistory(Strict):
     direction: Literal["long", "short"]
 
 
+class GetPortfolio(Strict):
+    """See the newest portfolios Trader suggested on the Portfolio page: what to hold at lower, medium and higher risk, how much in each, and why.
+    Use it when the user asks about their suggested portfolio."""
+
+
 class ListMoomooStrategies(Strict):
     """List the strategies that watch the user's Moomoo accounts, what they hold, how they did, and today's result against the daily loss limit."""
 
@@ -544,6 +549,7 @@ TOOLS = {
     "get_moomoo_accounts": (GetMoomoo, lambda a, e: [broker.account(x["id"]) for x in broker.status()["accounts"]] or _no_moomoo()),
     "get_journal": (GetJournal, lambda a, e: journal.brief(a.kind, a.days)),
     "check_my_history": (CheckMyHistory, lambda a, e: lessons.check(a.symbol, a.direction)),
+    "get_suggested_portfolio": (GetPortfolio, lambda a, e: portfolio.brief()),
     "list_moomoo_strategies": (ListMoomooStrategies, lambda a, e: {"strategies": [{k: x[k] for k in ("id", "name", "symbol", "interval", "label", "budget", "currency", "active", "held", "result", "message")}
                                                                                   for x in runs.listing()[:30]], "today_in_ringgit": runs.day()}),
     "start_moomoo_strategy": (StartMoomooStrategy, start_moomoo_strategy),
