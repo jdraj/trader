@@ -69,8 +69,8 @@ works without a key.
 - **Place a suggested trade from the chat.** When the assistant suggests a trade, a card under its reply shows the stop loss, the target and a size that
   risks 1% unless you say otherwise. Choose the account, click once to see the final figures and again to place it. Moomoo orders open the usual approval.
 - **Options** on US shares and funds: every call and put with its price, a chart of what you could gain or lose, and buying them through
-  Moomoo, on its paper account for options or with real money.
-- **Strategies on Moomoo**, on a paper account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or
+  Moomoo, on its Paper Trading account for options or with real money.
+- **Strategies on Moomoo**, on a Paper Trading account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or
   with the button on the notification. A daily loss limit stops them, and **Stop everything** does it at once.
 - **Journal** of your finished trades, showing which setups, markets and times of day make or lose you money. See [how it counts](#trading-journal).
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
@@ -128,13 +128,13 @@ permission from Moomoo to pass it on.
 If you run Trader without installing it, download OpenD from Moomoo's website under API, choose the version with a window, and switch
 on **Trade through Moomoo** in Settings yourself.
 
-Start with the Moomoo paper account. To place real orders, switch on **Allow real-money orders** in Settings, then click Unlock in
+Start with the Moomoo Paper Trading account. To place real orders, switch on **Allow real-money orders** in Settings, then click Unlock in
 OpenD and enter your trading password there. This app never asks for that password.
 
 What to expect:
 
 - **This has only been tested against a stand-in for OpenD, not a real Moomoo account.** Check the first few orders in the Moomoo app.
-- Moomoo's paper accounts cover US and Hong Kong shares, take market and limit orders, and don't take stop orders. Bursa Malaysia
+- Moomoo's Paper Trading accounts cover US and Hong Kong shares, take market and limit orders, and don't take stop orders. Bursa Malaysia
   shares can only be traded with real money.
 - Orders are for shares and funds, market or limit, and good for the day.
 - A stop loss goes in as its own order at Moomoo after the whole buy fills. This app must be open at that moment. If it can't be
@@ -148,7 +148,7 @@ Open **Options**, choose a US share, a last day and a contract. Trader shows wha
 could gain or lose at each price of the share.
 
 - Trader buys calls and puts, and sells the ones you hold. It can't sell options you don't have, or combine several into one order.
-- Options need their own Moomoo account: the paper account for options, or a real account that Moomoo approved for them. Real money also needs
+- Options need their own Moomoo account: the Paper Trading account for options, or a real account that Moomoo approved for them. Real money also needs
   **Allow buying options with real money** in Settings. The largest order you set counts the full cost, 100 shares for each contract.
 - Orders are limit orders, good for the day, and each one needs your approval.
 - Prices come from Moomoo when your plan includes US options for programs, otherwise from Yahoo Finance, which can be delayed. The expected
@@ -161,13 +161,13 @@ could gain or lose at each price of the share.
 Open a strategy, choose **Run it**, then **Moomoo**. Say which account, how much money it may use, and the bar size (15 minutes or longer).
 
 - When a bar closes with a signal, Trader writes an order and shows a notification with **Approve** and **Dismiss**. Clicking the notification
-  itself opens the order. Buys and sells both need your approval, on a paper account too.
+  itself opens the order. Buys and sells both need your approval, on a Paper Trading account too.
 - A buy you don't approve lapses when the next bar closes, or after a day.
 - A strategy only sells shares it bought. Shares you bought yourself aren't touched. Strategies that sell short can't run here.
 - Signals use Moomoo's price history when your account includes it for programs, and Yahoo's otherwise. The list of strategies shows which one.
   Backtests use Yahoo, so a signal can differ slightly from a test. Moomoo limits how many symbols you can look up in 30 days.
 - With real money, the stop loss goes to Moomoo and works by itself. Before a strategy sells, Trader cancels that stop loss, and puts it back if the
-  sale doesn't happen. On a paper account, Trader watches the stop loss and writes a sell order. A take profit is always watched by Trader.
+  sale doesn't happen. On a Paper Trading account, Trader watches the stop loss and writes a sell order. A take profit is always watched by Trader.
 - **Daily loss limit**, RM1,000 unless you change it in Settings: when strategies lose that much since 8 am Malaysian time, before fees, Trader stops
   them and won't buy in that kind of account until the next day. It doesn't sell what they hold.
 - **Stop everything**, at the top of the window and in the menu of the icon next to the clock, stops all strategies, withdraws waiting orders and
@@ -178,7 +178,7 @@ Open a strategy, choose **Run it**, then **Moomoo**. Say which account, how much
 Open **Journal** and click **Get my trades from Moomoo**, which needs OpenD, or **Import a file** with the order history you exported as CSV from Moomoo's
 desktop app. Using both is fine, because Trader recognises orders it already has. Simulated trades are there by themselves.
 
-- Real money, Moomoo's paper accounts and simulation are always kept apart.
+- Real money, Moomoo's Paper Trading accounts and simulation are always kept apart.
 - A trade runs from the order that opens a position to the one that closes it. Buying and selling in parts counts as one trade, by average cost.
 - Results are after fees. Real accounts get their fees from Moomoo, and a file needs its fee columns.
 - When you traded in more than one currency, totals are in ringgit at the rate of the day each trade ended.

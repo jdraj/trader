@@ -295,3 +295,23 @@ main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(>
 .trade-card { display: grid; gap: 11px; padding: 13px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--field); } .trade-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; } .trade-card header b { font: 700 16px/1.3 var(--head); color: var(--ink); } .trade-card header small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .levels { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; } .levels > div { min-width: 0; } .levels dt { font-size: 12px; color: var(--muted); } .levels dd { font-weight: 700; } .levels small { font-size: 12px; } .levels small:not(.up, .down) { color: var(--muted); }
 .trade-card .ai p + p, .trade-card p { margin: 0; } .card-state { display: flex; gap: 7px; align-items: flex-start; font-weight: 600; } .card-state svg { flex: none; margin-top: 2px; color: var(--accent-ink); } .card-state.bad, .card-state.bad svg { color: var(--bad); } .input.fixed { align-items: center; padding: 0 12px; opacity: .75; } .card-fields { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 10px; }
+
+/* Motion. Short, and only opacity and transforms, which the graphics card draws without laying out the page again. Nothing waits for it: clicks
+   and prices go through while it runs, and things close at once. All of it is off when Windows' animation effects are off. */
+.chart-reveal { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  main > * { animation: appear .16s ease-out; }
+  .loading { animation: appear .15s .1s ease-out backwards; } /* a quick load shows no spinner */
+  .menu-panel { animation: drop .12s ease-out; } .tip { animation: appear .1s ease-out; }
+  dialog[open] { animation: pop .16s cubic-bezier(.2, .8, .3, 1); } dialog[open]::backdrop { animation: appear .16s ease-out; }
+  .toasts > div { animation: rise .18s ease-out; }
+  .chart-reveal { display: block; position: absolute; z-index: 3; inset-block: 0; left: 0; width: 130%; pointer-events: none; background: linear-gradient(to right, transparent, var(--panel) 23%); transform: translateX(77%); animation: sweep .35s ease-out; }
+  .btn, .sides button { transition: background .12s, border-color .12s, scale .1s; }
+  .btn:active:not(:disabled), .sides button:active { scale: .98; } .btn:active:not(:disabled)::after, .sides button:active::after { content: ""; position: absolute; inset: -8px; } /* a click on the very edge still counts */
+  .segmented button, .tabs [role="tab"], .switch, .account-picker button, .watchlist li, .menu-list button { transition: background .12s, color .12s, border-color .12s; }
+}
+@keyframes appear { from { opacity: 0; } }
+@keyframes drop { from { opacity: 0; translate: 0 -5px; } }
+@keyframes rise { from { opacity: 0; translate: 0 10px; } }
+@keyframes pop { from { opacity: 0; scale: .98; translate: 0 6px; } }
+@keyframes sweep { from { transform: translateX(-23.1%); } }

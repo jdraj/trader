@@ -35,6 +35,7 @@ export default function PriceChart(p: Props) {
   const chart = useRef<{ api: IChartApi; candles: ISeriesApi<"Candlestick">; volume: ISeriesApi<"Histogram">; studies: ISeriesApi<any>[][]; markers: ReturnType<typeof createSeriesMarkers<Time>>; layer: DrawingLayer; lines: Map<string, IPriceLine> } | null>(null);
   const range = useRef<{ key: string; value: { from: number; to: number } | null }>({ key: "", value: null });
   const [hover, setHover] = useState<number | null>(null);
+  const [revealed, setRevealed] = useState(""); // the market whose chart has already swept in
   const [paneTops, setPaneTops] = useState<number[]>([]);
   const [selected, setSelected] = useState<string | null>(null), [typing, setTyping] = useState<{ shape: Shape; x: number; y: number } | null>(null);
   const pending = useRef<Shape | null>(null), moving = useRef<Shape | null>(null), picked = useRef(selected); // being drawn, and being dragged
@@ -237,6 +238,7 @@ export default function PriceChart(p: Props) {
   return (
     <div className={`price-chart ${p.mode !== "none" ? "drawing" : ""}`} onPointerDownCapture={down} onPointerMoveCapture={over} onDoubleClick={retype}>
       <div className="chart-box" ref={box} role="img" aria-label={`${d.instrument.name} price chart. Last price ${price(d.close[n - 1])} ${d.instrument.currency}.`} />
+      {revealed !== market && <div key={market} className="chart-reveal" aria-hidden="true" onAnimationEnd={() => setRevealed(market)} />}
       {typing && <input className="chart-typing" autoFocus defaultValue={typing.shape.text} maxLength={80} placeholder="Type, then press Enter" aria-label="Text on the chart" style={{ left: typing.x, top: typing.y }} onBlur={(e) => typed(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setTyping(null); }} />}
       {chosen && !typing && <div className="drawing-tools" role="group" aria-label="Chosen drawing">{tints(colors).map((c, i) => <button key={i} type="button" className="tint" aria-label={TINTS[i]} title={TINTS[i]} aria-pressed={(chosen.color ?? (chosen.kind === "level" ? 5 : 0)) === i} style={{ background: c }} onClick={() => edit({ color: i })} />)}
         <Button kind="ghost" small icon="trash" aria-label="Delete this drawing" title="Delete (or press the Delete key)" onClick={() => { p.onDraw(p.drawings.filter((s) => s.id !== selected)); setSelected(null); }} /></div>}

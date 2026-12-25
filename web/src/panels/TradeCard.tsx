@@ -37,7 +37,7 @@ const moving = (t: LiveTicket) => ["waiting", "sending", "sent", "unclear"].incl
 function TicketCard({ id }: { id: number }) {
   const { value: t } = useCard(async () => (await api<LiveTicket[]>("moomoo/tickets")).find((x) => x.id === id), moving);
   if (!t) return null;
-  return <section className="trade-card" aria-label={line(t)}><header><b>{line(t)}</b><span className={`money ${t.env === "real" ? "real" : ""}`}>{t.env === "real" ? "Real money" : "Paper"}</span></header>
+  return <section className="trade-card" aria-label={line(t)}><header><b>{line(t)}</b><span className={`money ${t.env === "real" ? "real" : ""}`}>{t.env === "real" ? "Real money" : "Paper Trading"}</span></header>
     <p className="muted">{t.type === "limit" ? `Limit at ${price(t.price)}` : "Market order"}, {money(t.price * t.qty * t.multiplier, t.currency)}</p><TicketState t={t} /></section>;
 }
 
@@ -103,7 +103,7 @@ function SuggestionCard({ id }: { id: number }) {
         {(problem || p.problem) && <p className="error" role="alert">{problem || p.problem}</p>}
         {asking ? <div className="row"><Button onClick={() => { setAsking(false); setProblem(""); }}>Back</Button><Button className="grow" kind={v.side} busy={busy} disabled={!!p.problem} onClick={confirm}>Confirm: {verb.toLowerCase()} {showQty(n!)} {v.symbol}</Button></div>
           : <Button kind={v.side} busy={busy} disabled={!n || n <= 0 || !!p.problem} onClick={first}>{verb} {n ? showQty(n) : ""} {v.symbol}</Button>}
-        <small className="muted center">{where?.real ? "Real money. You approve it in the next step." : moomoo ? "Moomoo paper account. You approve it in the next step." : asking ? "Simulation only. No real money." : `Suggested ${when(v.created)}. You confirm before it's placed.`}</small>
+        <small className="muted center">{where?.real ? "Real money. You approve it in the next step." : moomoo ? "Moomoo Paper Trading account. You approve it in the next step." : asking ? "Simulation only. No real money." : `Suggested ${when(v.created)}. You confirm before it's placed.`}</small>
       </>}
     </section>
   );

@@ -8,7 +8,7 @@ import { attempt, useApp } from "../store";
 import type { Journal as Data, JournalBy, JournalGroup, JournalKind, JournalTrade, Lesson, Verdict } from "../types";
 import { Button, Confirm, Field, Info, Modal, Note, Segmented, Select, Table, Tabs, TextInput } from "../ui";
 
-const KINDS: [JournalKind, string][] = [["real", "Real money"], ["paper", "Moomoo paper"], ["sim", "Simulation"]];
+const KINDS: [JournalKind, string][] = [["real", "Real money"], ["paper", "Moomoo Paper Trading"], ["sim", "Simulation"]];
 const BY: [JournalBy, string][] = [["setup", "Setup"], ["entry", "How you entered"], ["market", "Market"], ["time", "Time of day"], ["weekday", "Weekday"], ["held", "How long you held"], ["symbol", "Symbol"], ["direction", "Direction"]];
 const trades = (n: number) => `${n} ${n === 1 ? "trade" : "trades"}`;
 const date = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -63,12 +63,12 @@ function ImportDialog({ start, onClose, onDone }: { start: "real" | "paper"; onC
   };
   return <><Modal title="Import a Moomoo file" onClose={onClose} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!file} busy={busy} onClick={send}>Import</Button></>}>
     <p>In Moomoo's desktop app, open your account's order history and export it as CSV. The file stays on this computer.</p>
-    <Segmented label="Kind of account" value={where} onChange={setWhere} options={[["real", "Real money"], ["paper", "Moomoo paper"]]} />
+    <Segmented label="Kind of account" value={where} onChange={setWhere} options={[["real", "Real money"], ["paper", "Moomoo Paper Trading"]]} />
     <input ref={pick} type="file" accept=".csv,.txt,text/csv" hidden aria-label="File" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setProblem(""); }} />
     <div className="row wrap"><Button onClick={() => pick.current?.click()}>Choose file</Button><span className="muted">{file?.name ?? "No file chosen"}</span></div>
     {problem && <div role="alert"><Note kind="bad">{problem}</Note></div>}
     <p className="muted">You can import again later, or read the same orders from Moomoo. Trader recognises orders it already has. <button type="button" className="link" onClick={() => setUndo(true)}>Remove imported orders</button></p>
-  </Modal>{undo && <Confirm title="Remove imported orders?" action="Remove" text={`This removes ${where === "real" ? "real-money" : "paper"} orders that only came from files, with your notes on them. Orders read from Moomoo stay.`} onClose={() => setUndo(false)}
+  </Modal>{undo && <Confirm title="Remove imported orders?" action="Remove" text={`This removes ${where === "real" ? "real-money" : "Paper Trading"} orders that only came from files, with your notes on them. Orders read from Moomoo stay.`} onClose={() => setUndo(false)}
     onYes={() => attempt(async () => { const r = await api<{ removed: number }>(`journal/import?where=${where}`, "DELETE"); s.toast(`${r.removed} orders removed`); onDone(where); onClose(); })} />}</>;
 }
 

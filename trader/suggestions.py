@@ -126,7 +126,7 @@ def _plan(s: dict, key: str) -> dict:
         elif sign < 0 and held <= 0:
             problem = f"You hold no {s['symbol']} in this account, and Trader can't sell short at Moomoo."
         if sign > 0 and not a["real"]:
-            notes.append("Moomoo's paper accounts don't take stop orders, so the stop loss and target aren't part of the order.")
+            notes.append("Moomoo's Paper Trading accounts don't take stop orders, so the stop loss and target aren't part of the order.")
         elif sign > 0 and s["take_profit"]:
             notes.append("Moomoo can't link a target to a stop loss, so only the stop loss is part of the order.")
     else:
