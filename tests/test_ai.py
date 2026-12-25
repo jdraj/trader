@@ -3,12 +3,13 @@ import json
 import os
 import stat
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
 
-from trader import db, keys, paper
+from trader import db, keys, paper, study
 from trader.ai import chat
 from trader.app import app
 from trader.errors import TraderError
@@ -123,6 +124,29 @@ def test_database_from_an_older_version_is_upgraded(tmp_path, monkeypatch):
         c.execute("CREATE TABLE chats(id INTEGER PRIMARY KEY, title TEXT NOT NULL, provider TEXT NOT NULL, history TEXT NOT NULL, view TEXT NOT NULL, updated REAL NOT NULL)")
         c.execute("INSERT INTO chats VALUES(1,'t','anthropic','[]','[]',1)")
     assert chat.get(1)["setup"] is None
+
+
+def test_analyzing_a_chart_sends_little_and_the_chat_goes_on_with_every_tool(server, monkeypatch):
+    keys.save("anthropic", "sk-ant-test-key")
+    monkeypatch.setattr(study.uuid, "uuid4", lambda: uuid.UUID(int=0xabcdef << 104))
+    level = {"symbol": "DEMO:TREND", "interval": "1d", "study": "abcdef", "drawings": [{"id": "L1", "label": "Resistance"}]}
+    server.replies = [claude([{"type": "thinking", "signature": "sig=="}, {"type": "tool_use", "id": "t1", "name": "draw_on_chart", "input": level}], "tool_use"),
+                      claude([{"type": "text", "text": "**Trend**: up."}], "end_turn"), claude([{"type": "text", "text": "ok"}], "end_turn")]
+    r = TestClient(app, base_url="http://127.0.0.1:8787").post("/api/chat", json={"text": "Analyze this chart", "provider": "anthropic", "analyze_bars": 150,
+                                                                                  "screen": {"symbol": "DEMO:TREND", "interval": "1d"}})
+    events = [json.loads(x) for x in r.text.splitlines()]
+    drawn = next(e for e in events if e["type"] == "draw")
+    assert [(x["kind"], x["text"], x["by"]) for x in drawn["shapes"]] == [("level", "Resistance", "ai")]
+    first = server.requests[0][2]
+    assert [t["name"] for t in first["tools"]] == ["draw_on_chart"] and first["system"] == chat.CHART_SYSTEM
+    sent = first["messages"][0]["content"][0]["text"]
+    assert '"study":"abcdef"' in sent and '"bars":150' in sent and len(json.dumps(first)) < 16_000
+    c = chat.get(events[0]["id"])
+    assert c["view"][0]["text"] == "Analyze this chart" and c["view"][1]["tokens"] == {"input": 20, "output": 10}
+    talk("and the week?", "anthropic", c["id"])
+    later = server.requests[2][2]
+    assert len(later["tools"]) == len(chat.tools.definitions()) and later["system"] == chat.SYSTEM
+    assert [b["type"] for b in later["messages"][1]["content"]] == ["tool_use"]
 
 
 def test_cut_off_reply_never_acts(server):

@@ -641,6 +641,7 @@ class ChatBody(BaseModel):
     chat_id: int | None = None
     screen: dict = Field(default_factory=dict)
     want_ideas: bool = False
+    analyze_bars: int | None = Field(None, ge=1)
 
 
 @app.get("/api/ai")
@@ -795,7 +796,7 @@ def save_from_chat(chat_id: int, b: SaveBody):
 def send_chat(b: ChatBody):
     def lines():
         try:
-            for event in chat.send(b.text, b.provider, b.chat_id, b.screen, b.want_ideas):
+            for event in chat.send(b.text, b.provider, b.chat_id, b.screen, b.want_ideas, b.analyze_bars):
                 yield json.dumps(event, default=str) + "\n"
         except TraderError as e:
             yield json.dumps({"type": "error", "error": str(e)}) + "\n"

@@ -3,7 +3,7 @@ import { api, usePolled } from "../api";
 import PriceChart, { studyLabel, type ChartLine, type Marker } from "../charts/PriceChart";
 import { price, signedPercent, toChartTime, tone } from "../format";
 import { useLiveBar, useTick, type Tick } from "../live";
-import { Assistant } from "../panels/Assistant";
+import { analyze, Assistant, onScreen, useAssistantBusy } from "../panels/Assistant";
 import { OpenOrders, openRows, Orders, Positions } from "../panels/Orders";
 import { Ticket, emptyDraft, type Draft } from "../panels/Ticket";
 import { Watchlist } from "../panels/Watchlist";
@@ -75,7 +75,7 @@ function Pane({ i, many, account, list, draft, setDraft, report }: { i: number; 
     {test && <div className="chart-banner">Showing {test.trades.length} backtest trades from {test.name}<Button small onClick={() => s.set({ shownTrades: null })}>Hide</Button></div>}
     {tool && active && <div className="chart-banner"><span>{tool[2]}</span><Button small onClick={() => s.set({ mode: "none" })}>Done</Button></div>}
     {shown?.close.length ? <PriceChart data={shown} live={bar} interval={interval} theme={s.theme} safeColors={s.safeColors} lines={lines} markers={markers} drawings={drawings} mode={s.mode} labels={labels}
-      focusTime={test?.trades.at(-1)?.exit_time ?? null} onDraw={(d) => s.draw(symbol, d)} onDrawn={() => s.set({ mode: "none" })} onRemoveStudy={(n) => s.setCell(i, { studies: studies.filter((_, x) => x !== n) })} />
+      focusTime={test?.trades.at(-1)?.exit_time ?? null} onDraw={(d) => s.draw(symbol, d)} onBars={(n) => { onScreen[i] = n; }} onDrawn={() => s.set({ mode: "none" })} onRemoveStudy={(n) => s.setCell(i, { studies: studies.filter((_, x) => x !== n) })} />
       : error ? <div className="empty tall"><Icon name="warn" size={28} /><h3>No prices for {symbol}</h3><p>{error}</p><div className="row"><Button onClick={reload}>Try again</Button><Button onClick={() => s.setCell(i, { symbol: "DEMO:TREND" })}>Open demo prices</Button></div></div>
         : <div className="loading"><span className="spinner" /></div>}
   </section>;
@@ -97,7 +97,7 @@ function Layouts({ close }: { close: () => void }) {
 }
 
 export default function ChartView() {
-  const s = useApp();
+  const s = useApp(), busy = useAssistantBusy();
   const [draft, setDraft] = useState<Draft>(emptyDraft), [bottom, setBottom] = useState<"positions" | "orders" | "history">("positions"), [adding, setAdding] = useState<Study | null>(null), [now, setNow] = useState<Live>({});
   const { shown, tick, last } = now.shown?.instrument.symbol === s.symbol ? now : { shown: undefined, tick: undefined, last: undefined };
   const account = s.accounts.find((a) => a.id === s.accountId);
@@ -119,10 +119,12 @@ export default function ChartView() {
         <Button small kind="ghost" icon="bell" aria-label={`Set an alert for ${s.symbol}`} title="Set an alert" onClick={() => s.set({ alerting: { symbol: s.symbol } })} />
         <span className="grow" />
         <Segmented small label="Bar size" value={s.interval} options={INTERVALS} onChange={(interval) => s.set({ interval })} />
-        <Menu label="Add an indicator" align="right" button={<><Icon name="indicator" size={16} />Indicators</>}>{(close) => <div className="menu-list">{[true, false].map((over) => <div key={String(over)}><h4>{over ? "On the price" : "In its own pane"}</h4>{s.catalog.filter((c) => c.overlay === over).map((c) => <button key={c.name} type="button" onClick={() => { close(); if (Object.keys(c.params).length) setAdding({ name: c.name, params: { ...c.params } }); else s.set({ studies: [...s.studies, { name: c.name, params: {} }] }); }}>{c.label}</button>)}</div>)}</div>}</Menu>
+        <Button small kind="soft" icon="spark" disabled={busy || !shown} title={busy ? "The assistant is working" : "The assistant finds the trend, levels and Fibonacci retracements, draws the ones that matter and explains them. Uses your AI key"} onClick={analyze}>Analyze</Button>
+        <Menu label="Add an indicator" align="right" button={<><Icon name="indicator" size={16} /><span className="wide-only">Indicators</span></>}>{(close) => <div className="menu-list">{[true, false].map((over) => <div key={String(over)}><h4>{over ? "On the price" : "In its own pane"}</h4>{s.catalog.filter((c) => c.overlay === over).map((c) => <button key={c.name} type="button" onClick={() => { close(); if (Object.keys(c.params).length) setAdding({ name: c.name, params: { ...c.params } }); else s.set({ studies: [...s.studies, { name: c.name, params: {} }] }); }}>{c.label}</button>)}</div>)}</div>}</Menu>
         <div className="tools" role="group" aria-label="Drawing tools">
           {tool("level")}{tool("trend")}{tool("measure")}
-          <Menu label="More drawing tools" align="right" button={<Icon name={using?.[0] ?? "pencil"} size={16} />}>{(close) => <div className="menu-list tool-list">{others.map(([k, text]) => <button key={k} type="button" onClick={() => { s.set({ mode: k }); close(); }}><Icon name={k} size={16} />{text}</button>)}</div>}</Menu>
+          <Menu label="More drawing tools" align="right" button={<Icon name={using?.[0] ?? "pencil"} size={16} />}>{(close) => <div className="menu-list tool-list">{others.map(([k, text]) => <button key={k} type="button" onClick={() => { s.set({ mode: k }); close(); }}><Icon name={k} size={16} />{text}</button>)}
+            {s.drawings[s.symbol]?.some((x) => x.by === "ai") && <button type="button" onClick={() => { s.draw(s.symbol, s.drawings[s.symbol].filter((x) => x.by !== "ai")); close(); }}><Icon name="trash" size={16} />Remove the assistant's drawings</button>}</div>}</Menu>
           <Button kind="ghost" small icon="trash" aria-label="Clear drawings" title={`Clear the drawings on ${s.symbol}`} disabled={!drawn} onClick={() => { s.draw(s.symbol, []); s.set({ aiLevels: { ...s.aiLevels, [s.symbol]: [] } }); }} />
         </div>
         <Menu label="Charts and layouts" align="right" button={<Drawn d={GRIDS.find(([g]) => g === s.grid)![2]} />}>{(close) => <Layouts close={close} />}</Menu>

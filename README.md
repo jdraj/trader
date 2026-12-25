@@ -41,6 +41,8 @@ works without a key.
 - **Charts** with indicators, and stop loss and take profit lines you can drag. Show up to four at once, each with its own symbol
   and time frame, and save the arrangement as a layout. Draw price levels, trend lines, rays, channels, boxes, Fibonacci
   retracements, vertical lines and text, or measure a move. Click a drawing to move it, colour it or delete it.
+- **Analyze**: with one click, the assistant finds the trend, support and resistance, trend lines and Fibonacci retracements on the chart,
+  draws the few that matter and explains them. See [how it works and what it costs](#analyze-a-chart).
 - **Live prices** on the chart, the watchlist and company pages, for US shares, indices, currencies and coins. They come from Moomoo when your
   account includes them, and from Yahoo otherwise. Simulated market orders fill at them.
 - **Alerts** for a price, a big move in a day, a chart rule such as RSI below 30, news about a company, or major news. They show up as
@@ -71,6 +73,19 @@ works without a key.
 
 Symbols follow Yahoo Finance: `AAPL`, `1155.KL` (Bursa Malaysia), `0700.HK`, `D05.SI`, `BTC-USD`, `MYR=X`. Symbols starting
 with `DEMO:` are made-up prices for trying things out offline.
+
+## Analyze a chart
+
+Click **Analyze** above the chart. Then ask follow-up questions, or ask for something specific, such as "draw a Fibonacci retracement from the
+March low to the June high".
+
+- Trader finds the highs and lows and calculates every line and level itself. The AI only chooses which ones to draw, so its lines sit on real prices.
+- It reads the bars you have on screen, from 60 to 400 of them, plus the averages on larger bars.
+- A new analysis replaces the assistant's earlier drawings on that symbol. Yours stay, and so does any of the assistant's that you move or recolour.
+  To clear only the assistant's, open the pencil menu.
+- Cost: roughly 4 to 9 US cents on Claude Opus 5.6 and half that on Sonnet 5.6. That is an estimate from the size of the request and the prices in December
+  2026. The number of tokens used is shown under each reply. Follow-up questions cost more, because they send all of the assistant's tools.
+- Levels, trend lines and Fibonacci numbers show where other traders look. They don't predict the price.
 
 ## Good to know about company figures
 

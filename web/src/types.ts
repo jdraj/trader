@@ -48,7 +48,7 @@ export interface AiProvider { id: string; label: string; stored_in: string | nul
 export interface Level { price: number; label: string }
 export type ShapeKind = "level" | "trend" | "ray" | "channel" | "box" | "fib" | "vertical" | "text" | "measure";
 export interface ShapePoint { t: number; p: number }
-export interface Shape { id: string; kind: ShapeKind; points: ShapePoint[]; color?: number; text?: string }
+export interface Shape { id: string; kind: ShapeKind; points: ShapePoint[]; color?: number; text?: string; /** Drawn by the assistant and not changed since. */ by?: "ai" }
 /** One of the charts on the chart page. */
 export interface Cell { symbol: string; interval: string; studies: Study[] }
 export type Grid = "1" | "2" | "2r" | "3" | "4";

@@ -10,7 +10,8 @@ const REACH = 6;
 interface Colors { up: string; down: string; ink: string; text: string; panel: string; accent: string; series: string[] }
 /** The colours a drawing can have. A drawing keeps the number, so it follows the theme. */
 export const tints = (c: Colors) => [c.accent, c.series[0], c.series[1], c.series[3], c.series[4], c.ink];
-export interface Shown { shapes: Shape[]; pending: Shape | null; selected: string | null; times: number[]; step: number; intraday: boolean }
+export interface Shown { shapes: Shape[]; pending: Shape | null; selected: string | null; times: number[]; step: number; intraday: boolean; /** Where the indicator names are: left, top, right, bottom. */ covered: Area[] }
+type Area = [number, number, number, number];
 interface XY { x: number; y: number }
 
 const away = (p: XY, a: XY, b: XY) => {
@@ -86,11 +87,23 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   }
 
   private paint(g: CanvasRenderingContext2D, w: number, h: number) {
-    const { shapes, pending, selected, times, step, intraday } = this.state();
+    const { shapes, pending, selected, times, step, intraday, covered } = this.state();
     if (!times.length) return;
     g.save(); g.font = '12px "Inter Variable", system-ui, sans-serif'; g.textBaseline = "middle"; g.lineJoin = "round";
     const line = (a: XY, b: XY) => { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); };
     const tag = (text: string, x: number, y: number, fill: string, ink = this.colors.panel) => { const wide = g.measureText(text).width; g.fillStyle = fill; g.beginPath(); g.roundRect(x, y - 10, wide + 12, 20, 4); g.fill(); g.fillStyle = ink; g.fillText(text, x + 6, y + 0.5); };
+    const taken = [...covered], names: (() => void)[] = [];
+    /** Writes a drawing's name beside it, clear of the other names. */
+    const name = (text: string, x: number, y: number, tint: string) => names.push(() => {
+      g.font = '600 12px "Inter Variable", system-ui, sans-serif';
+      const wide = g.measureText(text).width + 15, left = Math.max(6, Math.min(x, w - wide - 6));
+      const free = Array.from({ length: 16 }, (_, k) => k).flatMap((k) => [[left + (k * (wide + 8)) / 2, y - 12], [left + (k * (wide + 8)) / 2, y + 12]])
+        .find(([m, n]) => m + wide < w && n > 10 && n < h - 10 && taken.every(([a, b, c, d]) => m + wide < a || m > c || n + 9 < b || n - 9 > d));
+      if (!free) return;
+      const [m, n] = free;
+      taken.push([m, n - 9, m + wide, n + 9]);
+      g.globalAlpha = 0.82; g.fillStyle = this.colors.panel; g.beginPath(); g.roundRect(m, n - 9, wide, 18, 4); g.fill(); g.globalAlpha = 1; g.fillStyle = tint; g.fillRect(m + 3, n - 6, 3, 12); g.fillStyle = this.colors.ink; g.fillText(text, m + 10, n + 0.5);
+    });
     for (const s of pending ? [...shapes, pending] : shapes) {
       const q = this.at(s), [a, b] = q, on = s.id === selected, tint = tints(this.colors)[s.color ?? (s.kind === "level" ? 5 : 0)] ?? this.colors.accent;
       g.strokeStyle = g.fillStyle = tint; g.lineWidth = on ? 2.5 : 1.75; g.setLineDash([]);
@@ -111,7 +124,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
           g.lineWidth = on ? 2 : 1; line({ x: left, y }, { x: right, y });
           if (Math.abs(b.y - a.y) < 90 && f % 1) return; // too flat for every label
           const text = `${(f * 100).toFixed(f % 1 && f !== 0.5 ? 1 : 0)}%  ${price(pb.p + (pa.p - pb.p) * f)}`, wide = g.measureText(text).width;
-          g.fillStyle = this.colors.ink; g.fillText(text, right + 6 + wide < w ? right + 6 : left - wide - 6, y);
+          g.fillStyle = this.colors.ink; g.fillText(text, right + 6 + wide < w ? right + 6 : left - wide - 6 > 0 ? left - wide - 6 : Math.max(4, Math.min(right, w) - wide - 4), y);
         });
       } else if (s.kind === "text") { g.font = '600 13px "Inter Variable", system-ui, sans-serif'; g.fillText(s.text ?? "", a.x, a.y); this.words.set(s.id, g.measureText(s.text ?? "").width); g.font = '12px "Inter Variable", system-ui, sans-serif'; }
       else if (s.kind === "measure") {
@@ -121,8 +134,15 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         const bars = Math.abs(place(pb.t) - place(pa.t)), text = `${up ? "+" : ""}${price(pb.p - pa.p)} (${signedPercent((pb.p / pa.p - 1) * 100)}), ${bars} ${bars === 1 ? "bar" : "bars"}`, wide = g.measureText(text).width + 12;
         tag(text, Math.max(4, Math.min((a.x + b.x - wide) / 2, w - wide - 4)), Math.max(12, Math.min(b.y + (up ? -16 : 16), h - 12)), this.colors.ink);
       }
+      if (s.text && s.kind !== "text") {
+        if (s.kind === "level") name(s.text, 6, a.y, tint);
+        else if (s.kind === "vertical") name(s.text, a.x + 5, 40, tint);
+        else if (s.kind === "fib" || s.kind === "box") name(s.text, Math.min(a.x, b.x), Math.min(a.y, b.y), tint);
+        else { const end = s.kind === "ray" ? this.rayEnd(q, w) : b, x = Math.max(a.x, 6); name(s.text, x, a.y + ((x - a.x) * (end.y - a.y)) / (end.x - a.x || 1), tint); }
+      }
       if ((on || s === pending) && !["level", "vertical", "measure"].includes(s.kind)) for (const k of q) { g.setLineDash([]); g.beginPath(); g.arc(k.x, k.y, 5, 0, 7); g.fillStyle = this.colors.panel; g.fill(); g.strokeStyle = tint; g.lineWidth = 2; g.stroke(); }
     }
+    g.setLineDash([]); names.forEach((f) => f());
     g.restore();
   }
 }
