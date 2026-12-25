@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, live, market, news, notes, odds, paper, research, strategies, world
+from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, live, market, news, notes, odds, paper, research, runs, strategies, world
 from .ai import chat, passes
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -42,7 +42,7 @@ async def lifespan(_: FastAPI):
     seed()
     alerts.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick), automation.Worker(passes.tick), automation.Worker(brain.tick),
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick), automation.Worker(passes.tick), automation.Worker(brain.tick),
                automation.Worker(alerts.tick, every=2), live.Feed()]
     for w in workers:
         w.start()
@@ -82,7 +82,13 @@ async def bad_request(_, e: RequestValidationError):
 def busy():
     """What stops working if the app closes now, for the desktop app to mention before it quits."""
     running = sum(1 for a in automation.listing() if a["active"])
-    return {"automations": running, "stops": broker.stops_to_place()}
+    return {"automations": running, "runs": db.row("SELECT COUNT(*) AS n FROM runs WHERE active=1")["n"], "stops": broker.stops_to_place(), "waiting": len(broker.tickets("waiting")),
+            "buying": db.row("SELECT COUNT(*) AS n FROM tickets WHERE side='buy' AND status IN ('sending','sent')")["n"]}
+
+
+@app.post("/api/stop-everything")
+def stop_everything():
+    return runs.stop_everything()
 
 
 # ---- Market ----
@@ -512,6 +518,7 @@ class MoomooBody(BaseModel):
     port: int | None = None
     real: bool | None = None
     largest: float | None = None
+    day_loss: float | None = None
 
 
 class TicketBody(BaseModel):
@@ -580,6 +587,29 @@ def moomoo_dismiss(ticket_id: int):
 @app.post("/api/moomoo/tickets/{ticket_id}/stop")
 def moomoo_retry_stop(ticket_id: int):
     return broker.retry_stop(ticket_id)
+
+
+class RunBody(BaseModel):
+    strategy_id: int
+    account_id: str
+    symbol: str
+    interval: str
+    budget: float
+
+
+@app.get("/api/moomoo/strategies")
+def list_runs():
+    return {"runs": runs.listing(), "today": runs.day()}
+
+
+@app.post("/api/moomoo/strategies")
+def start_run(b: RunBody):
+    return runs.start(b.strategy_id, b.account_id, b.symbol, b.interval, b.budget)
+
+
+@app.delete("/api/moomoo/strategies/{run_id}")
+def stop_run(run_id: int):
+    return {"stopped": runs.stop(run_id)}
 
 
 # ---- AI ----

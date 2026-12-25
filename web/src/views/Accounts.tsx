@@ -5,6 +5,7 @@ import { Allocation, ResultBars, TimeChart } from "../charts/viz";
 import { money, percent, signedMoney, signedPercent, tone, when } from "../format";
 import { MoomooAccounts } from "../panels/Moomoo";
 import { Orders, Positions } from "../panels/Orders";
+import { StopEverything } from "../panels/Runs";
 import { attempt, useApp } from "../store";
 import type { Account, Automation, Costs, Order, Point } from "../types";
 import { Button, Confirm, Field, Info, Modal, NumberInput, Segmented, Select, Table, Tabs, TextInput } from "../ui";
@@ -32,7 +33,7 @@ function NewAccount({ onClose }: { onClose: () => void }) {
 export default function Accounts() {
   const s = useApp(), live = s.accountsTab === "moomoo";
   const tabs = <Segmented label="Kind of account" value={s.accountsTab} onChange={(accountsTab) => s.set({ accountsTab })} options={[["sim", "Simulation"], ["moomoo", s.moomoo?.waiting ? `Moomoo (${s.moomoo.waiting} waiting)` : "Moomoo"]]} />;
-  return live ? <div className="page"><header className="page-head"><h1>Accounts</h1>{tabs}</header><MoomooAccounts /></div> : <Simulation tabs={tabs} />;
+  return live ? <div className="page"><header className="page-head"><h1>Accounts</h1>{tabs}<span className="only-narrow"><StopEverything /></span></header><MoomooAccounts /></div> : <Simulation tabs={tabs} />;
 }
 function Simulation({ tabs }: { tabs: React.ReactNode }) {
   const s = useApp(), [making, setMaking] = useState(false), [ask, setAsk] = useState<"reset" | "delete" | null>(null), [tab, setTab] = useState<"positions" | "orders" | "history" | "automations">("positions");
@@ -60,7 +61,7 @@ function Simulation({ tabs }: { tabs: React.ReactNode }) {
         <section className="panel"><Tabs label="Account details" value={tab} onChange={setTab} options={[["positions", "Positions", a.positions.length], ["orders", "Open orders", orders.filter((o) => o.status === "open").length], ["history", "History"], ["automations", "Automations", mine.filter((x) => x.active).length]]}
           end={<><Button small onClick={() => setAsk("reset")}>Reset</Button><Button small onClick={() => setAsk("delete")}>Delete</Button></>} />
           {tab === "positions" && <Positions account={a} orders={orders} />}{tab === "orders" && <Orders open rows={orders.filter((o) => o.status === "open")} />}{tab === "history" && <Orders rows={orders.filter((o) => o.status !== "open")} />}
-          {tab === "automations" && <Table label="Automations" rows={mine} id={(x) => x.id} empty="Open a strategy and choose Run in simulation to start one." columns={[
+          {tab === "automations" && <Table label="Automations" rows={mine} id={(x) => x.id} empty="Open a strategy and choose Run to start one." columns={[
             { key: "name", title: "Strategy", cell: (x) => x.name }, { key: "symbol", title: "Symbol", cell: (x) => x.symbol }, { key: "interval", title: "Bars", cell: (x) => x.interval },
             { key: "message", title: "Latest", cell: (x) => x.message }, { key: "act", title: "", cell: (x) => x.active ? <Button small onClick={() => attempt(async () => { await api(`automations?id=${x.id}`, "DELETE"); reload(); }, "Automation stopped")}>Stop</Button> : <span className="chip">Stopped</span> }]} />}
           <p className="foot muted">Share fees: {a.costs.per_order} per order, {a.costs.percent}% commission, {a.costs.slippage_bps} bps slippage. Crypto and forex use their own estimates. <Info about="how orders fill">Orders fill against one-minute prices that arrive after you place them, and only while Trader is running. After a break, it catches up from recent prices.</Info></p></section></>}

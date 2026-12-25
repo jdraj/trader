@@ -19,7 +19,7 @@ def test_server_names_its_port_and_stops_with_its_parent(tmp_path):
     try:
         port = json.loads(p.stdout.readline())["port"]
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/busy", timeout=10) as r:
-            assert json.load(r) == {"automations": 0, "stops": 0}
+            assert json.load(r) == {"automations": 0, "runs": 0, "stops": 0, "waiting": 0, "buying": 0}
         p.stdin.close()
         assert p.wait(20) == 0
     finally:

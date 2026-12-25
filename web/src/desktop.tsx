@@ -16,7 +16,8 @@ interface Bridge {
   bringOver(): Promise<{ error?: string } | null>;
   updates: { status(): Promise<UpdateStatus>; check(): Promise<UpdateStatus>; download(): Promise<UpdateStatus>; install(): Promise<void>; onChange(fn: (s: UpdateStatus) => void): () => void };
   background: { status(): Promise<BackgroundStatus>; set(change: Partial<BackgroundStatus>): Promise<BackgroundStatus> };
-  onNotice(fn: (e: { kind: string; symbol: string | null }) => void): () => void;
+  onNotice(fn: (e: { kind: string; symbol: string | null; ticket_id: number | null }) => void): () => void;
+  onOrders(fn: () => void): () => void;
   opend: { status(): Promise<OpenDStatus>; download(): Promise<void>; choose(): Promise<void>; cancel(): Promise<void>; launch(): Promise<void>; page(): Promise<void>; autoStart(on: boolean): Promise<void>; onChange(fn: (j: OpenDJob) => void): () => void };
 }
 declare global { interface Window { desktop?: Bridge } }

@@ -179,8 +179,9 @@ def delete(alert_id: int) -> None:
 
 # ---- Telling ----
 
-def tell(title: str, text: str, kind: str, symbol: str | None = None, url: str | None = None, alert_id: int | None = None) -> None:
-    db.run("INSERT INTO alert_events(alert_id,kind,symbol,title,text,url,created) VALUES(?,?,?,?,?,?,?)", (alert_id, kind, symbol, title[:120], text[:400], url, db.now()))
+def tell(title: str, text: str, kind: str, symbol: str | None = None, url: str | None = None, alert_id: int | None = None,
+         ticket_id: int | None = None) -> None:
+    db.run("INSERT INTO alert_events(alert_id,kind,symbol,title,text,url,created,ticket_id) VALUES(?,?,?,?,?,?,?,?)", (alert_id, kind, symbol, title[:120], text[:400], url, db.now(), ticket_id))
 
 
 def events(limit: int = 100) -> list[dict]:

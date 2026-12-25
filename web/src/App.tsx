@@ -3,6 +3,7 @@ import { api } from "./api";
 import { desktop, UpdateSign, Welcome } from "./desktop";
 import { AlertEditor, openEvent, useAlertNews } from "./panels/Alerts";
 import { ReviewOrder } from "./panels/Moomoo";
+import { StopEverything } from "./panels/Runs";
 import { SymbolSearch } from "./panels/SymbolSearch";
 import { attempt, useApp, type View } from "./store";
 import { Button, Icon } from "./ui";
@@ -25,9 +26,10 @@ export default function App() {
   const s = useApp();
   useAlertNews();
   useEffect(() => desktop?.onNotice(openEvent), []);
+  useEffect(() => desktop?.onOrders(() => attempt(useApp.getState().loadMoomoo)), []);
   useEffect(() => {
     attempt(async () => { await Promise.all([s.loadAccounts(), s.loadStrategies(), s.loadAi(), s.loadMoomoo(), s.loadWatch(), s.loadAlerts(), api("company/figures").then((figures) => s.set({ figures })), api("indicators").then((catalog) => s.set({ catalog }))]); });
-    const timer = setInterval(() => !document.hidden && useApp.getState().loadAccounts().catch(() => {}), 15000);
+    const timer = setInterval(() => !document.hidden && [useApp.getState().loadAccounts(), useApp.getState().loadBusy()].forEach((p) => p.catch(() => {})), 15000);
     const broker = setInterval(() => !document.hidden && useApp.getState().moomoo?.on && useApp.getState().loadMoomoo().catch(() => {}), 20000);
     const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); useApp.getState().set({ searchOpen: "open" }); } };
     addEventListener("keydown", key);
@@ -44,7 +46,7 @@ export default function App() {
         <button type="button" aria-label={s.theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => s.set({ theme: s.theme === "dark" ? "light" : "dark" })}><Icon name={s.theme === "dark" ? "sun" : "moon"} size={20} /><span>{s.theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
         <button type="button" aria-label={s.navOpen ? "Fold menu" : "Open menu"} aria-expanded={s.navOpen} onClick={() => s.set({ navOpen: !s.navOpen })}><Icon name="fold" size={20} /><span>{s.navOpen ? "Fold menu" : "Open menu"}</span></button>
       </nav>
-      <header className="topbar"><button type="button" className="find" onClick={() => s.set({ searchOpen: "open" })}><Icon name="search" size={15} />Search<kbd>{/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd></button><span className="grow" />
+      <header className="topbar"><button type="button" className="find" onClick={() => s.set({ searchOpen: "open" })}><Icon name="search" size={15} />Search<kbd>{/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd></button><span className="grow" /><StopEverything />
         <Button small kind="primary" onClick={() => s.set({ view: "chart", side: "order", sideOpen: true })}>Trade</Button></header>
       <main>
         {!!s.moomoo?.waiting && !(s.view === "accounts" && s.accountsTab === "moomoo") && <div className="approval-band"><Icon name="accounts" size={18} /><span>{s.moomoo.waiting === 1 ? "A Moomoo order is" : `${s.moomoo.waiting} Moomoo orders are`} waiting for your approval</span><Button small kind="primary" onClick={() => s.set({ view: "accounts", accountsTab: "moomoo" })}>Review</Button></div>}

@@ -112,6 +112,15 @@ async function main() {
   await page.locator("canvas").first().waitFor();
   console.log("ok  data from an older copy comes over");
 
+  // The strategy that came over is running again, and one button stops it.
+  assert.equal((await call(page, "GET", "busy")).data.automations, 1);
+  await page.getByRole("button", { name: "Stop everything" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop everything" }).click();
+  await page.getByText(/^Everything is stopped/).waitFor();
+  assert.equal((await call(page, "GET", "busy")).data.automations, 0);
+  await page.getByRole("button", { name: "Stop everything" }).waitFor({ state: "detached" });
+  console.log("ok  one button stops everything");
+
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByText(/^Trader \d+\.\d+\.\d+$/).waitFor();
   if (process.platform === "win32") await page.getByRole("button", { name: "Download and install OpenD" }).waitFor();
@@ -121,7 +130,7 @@ async function main() {
   await page.evaluate(() => window.desktop.background.set({ keep: false }));
   const status = await call(page, "PUT", "moomoo", { on: true });
   assert.match(status.data.message, /OpenD isn't running/);
-  await answer(app, "showMessageBox", { response: 0 }); // the strategy came over too
+  await answer(app, "showMessageBox", { response: 0 });
   const last = app.waitForEvent("close");
   await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0].close(), 50); });
   await last;

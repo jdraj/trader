@@ -63,14 +63,27 @@ CREATE TABLE IF NOT EXISTS tickets(
   name TEXT NOT NULL, currency TEXT NOT NULL, side TEXT NOT NULL, type TEXT NOT NULL, qty REAL NOT NULL, price REAL NOT NULL,
   price_source TEXT NOT NULL, stop_loss REAL, reason TEXT, source TEXT NOT NULL, created REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'waiting', message TEXT, sent REAL, order_id TEXT, filled REAL NOT NULL DEFAULT 0, fill_price REAL,
-  stop_state TEXT, stop_order_id TEXT, stop_message TEXT, stop_tried REAL);
+  stop_state TEXT, stop_order_id TEXT, stop_message TEXT, stop_tried REAL, stop_n INTEGER NOT NULL DEFAULT 0,
+  run_id INTEGER, bar REAL, watch_stop REAL, target REAL, why TEXT, expires REAL);
+CREATE TABLE IF NOT EXISTS runs(
+  id INTEGER PRIMARY KEY, account TEXT NOT NULL, env TEXT NOT NULL, label TEXT NOT NULL, strategy_id INTEGER, name TEXT NOT NULL,
+  spec TEXT NOT NULL, symbol TEXT NOT NULL, currency TEXT NOT NULL, interval TEXT NOT NULL, budget REAL NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1, last_bar REAL NOT NULL, message TEXT, created REAL NOT NULL, missing REAL);
+CREATE TABLE IF NOT EXISTS fills(
+  id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, ticket_id INTEGER NOT NULL, leg TEXT NOT NULL, side TEXT NOT NULL,
+  qty REAL NOT NULL, price REAL NOT NULL, time REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS fills_run ON fills(run_id);
 CREATE TABLE IF NOT EXISTS alerts(
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, symbol TEXT, name TEXT NOT NULL, spec TEXT NOT NULL, state TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, fired REAL, problem TEXT);
 CREATE TABLE IF NOT EXISTS alert_events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id INTEGER, kind TEXT NOT NULL, symbol TEXT, title TEXT NOT NULL, text TEXT NOT NULL,
-  url TEXT, created REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+  url TEXT, created REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0, ticket_id INTEGER);
 """
+
+# Columns that tables made by an earlier version don't have yet.
+ADDED = {"chats": {"setup": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
+         "tickets": {"stop_n": "INTEGER NOT NULL DEFAULT 0", "run_id": "INTEGER", "bar": "REAL", "watch_stop": "REAL", "target": "REAL", "why": "TEXT", "expires": "REAL"}}
 
 _ready: set[str] = set()
 
@@ -87,8 +100,11 @@ def connect():
         if path not in _ready:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
-            if "setup" not in {r["name"] for r in conn.execute("PRAGMA table_info(chats)")}:  # made by an earlier version
-                conn.execute("ALTER TABLE chats ADD COLUMN setup TEXT")
+            for table, columns in ADDED.items():
+                have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in have:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
             _ready.add(path)
         yield conn
         conn.commit()

@@ -4,12 +4,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { bringOver, findData } = require("./data");
 const { OpenD, PAGE } = require("./opend");
-const { Notices } = require("./notices");
+const { Notices, answerOrder } = require("./notices");
 const { Server } = require("./server");
 const { Updates } = require("./updates");
 
 if (process.env.TRADER_USER_DATA) app.setPath("userData", process.env.TRADER_USER_DATA); // tests use their own folder
 if (process.platform === "win32") app.setAppUserModelId("app.jdraj.trader"); // Windows shows notifications only for an app it knows from the start menu
+if (process.platform === "win32") app.setToastActivatorCLSID("{7C1B7E0E-5D0B-4E43-9C35-2B8E0B6B7A41}"); // the same on every start, so buttons on older notifications still find Trader
 const hidden = process.argv.includes("--hidden"); // started with Windows
 const inUserData = (name) => path.join(app.getPath("userData"), name);
 const dataDir = inUserData("data"), logFile = inUserData("server.log");
@@ -34,20 +35,35 @@ const opend = new OpenD({
 
 const show = () => { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
 const keeps = () => !!tray && prefs.read().keepRunning !== false;
-const notify = (title, body, clicked = () => {}) => {
-  const n = new Notification({ title, body });
-  n.on("click", () => { show(); clicked(); notify.open.delete(n); });
+/** `buttons` maps the text of a button to what it does. Only Windows and macOS show them. */
+const notify = (title, body, clicked = () => {}, buttons = {}) => {
+  const texts = Object.keys(buttons);
+  const n = new Notification({ title, body, ...(texts.length && { actions: texts.map((text) => ({ type: "button", text })), timeoutType: "never" }) });
+  n.on("click", () => { notify.used = Date.now(); show(); clicked(); notify.open.delete(n); });
+  n.on("action", (e) => { notify.used = Date.now(); notify.open.delete(n); buttons[texts[e.actionIndex]]?.(); });
   n.on("close", () => notify.open.delete(n));
   notify.open.add(n); // or it is cleaned up before it can be clicked
   if (notify.open.size > 50) notify.open.delete(notify.open.values().next().value);
   n.show();
 };
 notify.open = new Set();
+notify.used = 0;
+
+/** Tells about an event. An order that waits for approval gets buttons for it. */
+const announce = (title, text, event) => {
+  const open = () => send("notice:open", event);
+  const answer = (yes) => async () => {
+    const next = await answerOrder(address, event.ticket_id, yes);
+    send("orders:changed");
+    if (next) notify(next.title, next.text, next.review ? open : () => send("notice:open", { kind: "order", symbol: event.symbol, ticket_id: null }));
+  };
+  notify(title, text, open, event.ticket_id ? { Approve: answer(true), Dismiss: answer(false) } : {});
+};
 const notices = new Notices({
   look: (after) => fetch(`${address}/api/alerts/new${after == null ? "" : `?after=${after}`}`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()),
   last: () => prefs.read().lastNotice, keep: (lastNotice) => prefs.write({ lastNotice }),
   inUse: () => !!win && !win.isDestroyed() && win.isVisible() && win.isFocused(), // the page shows them itself then
-  show: (title, text, event) => notify(title, text, () => send("notice:open", event)),
+  show: announce,
 });
 
 /** The icon next to the clock, from where a closed window opens again. */
@@ -59,7 +75,18 @@ function createTray() {
   }
   tray.setToolTip("Trader");
   tray.on("click", show);
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Trader", click: show }, { type: "separator" }, { label: "Quit Trader", click: async () => { if (!closing && await mayClose("Quit")) await quit(); } }]));
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Trader", click: show }, { label: "Stop everything", click: stopEverything }, { type: "separator" }, { label: "Quit Trader", click: async () => { if (!closing && await mayClose("Quit")) await quit(); } }]));
+}
+
+async function stopEverything() {
+  if (!address) return;
+  const { response } = await dialog.showMessageBox({ type: "warning", title: "Trader", message: "Stop everything?", detail: "This stops every strategy, withdraws orders waiting for your approval, and cancels buys Moomoo hasn't filled yet. Shares you hold and their stop losses stay.", buttons: ["Stop everything", "Cancel"], defaultId: 0, cancelId: 1 });
+  if (response !== 0) return;
+  const r = await fetch(`${address}/api/stop-everything`, { method: "POST" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  send("orders:changed");
+  if (!r) notify("Not everything stopped", "Trader didn't answer. Open it and try again.");
+  else if (r.problems.length) notify("Check the Moomoo app", `Strategies are stopped, but an order may still be open. ${r.problems[0]}`);
+  else notify("Everything is stopped", `${r.simulation + r.moomoo} strategies stopped, ${r.withdrawn} orders withdrawn, ${r.cancelled} cancelled at Moomoo.`);
 }
 
 async function problem(title, text) {
@@ -76,6 +103,7 @@ async function mayClose(action) {
   if (busy?.stops) lines.push(`${busy.stops === 1 ? "A stop loss isn't" : `${busy.stops} stop losses aren't`} at Moomoo yet. Trader places it after the buy fills, and only while it's open.`);
   if (busy?.automations) lines.push(busy.automations === 1 ? "A strategy is trading a simulation account. It pauses until you open Trader again."
     : `${busy.automations} strategies are trading simulation accounts. They pause until you open Trader again.`);
+  if (busy?.runs) lines.push(`${busy.runs === 1 ? "A strategy is" : `${busy.runs} strategies are`} watching your Moomoo account. Until you open Trader again, no orders are written, and stop losses on a Moomoo paper account aren't watched.`);
   if (!lines.length) return true;
   const { response } = await dialog.showMessageBox(...(win.isVisible() ? [win] : []), { type: "warning", title: "Trader", message: `${action} Trader now?`, detail: lines.join("\n\n"), buttons: [action, "Keep open"], defaultId: 1, cancelId: 1 });
   return response === 0;
@@ -197,6 +225,7 @@ async function main() {
       return handle(value);
     });
   }
+  if (process.platform === "win32") Notification.handleActivation(() => setTimeout(() => { if (Date.now() - notify.used > 2000) show(); }, 500)); // one from before a restart, whose buttons no longer do anything
   createWindow();
   createTray();
   await win.loadFile(path.join(__dirname, "starting.html"));

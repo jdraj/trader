@@ -24,9 +24,31 @@ class Notices {
     if (latest === before) return;
     this.keep(latest); // first, so that a problem below can't repeat them forever
     if (this.inUse()) return;
-    for (const e of events.slice(0, MOST)) this.show(e.title, e.text, { kind: e.kind, symbol: e.symbol });
-    if (events.length > MOST) this.show(`${events.length - MOST} more alerts`, "Open Trader to see them all.", { kind: "news", symbol: null });
+    for (const e of events.slice(0, MOST)) this.show(e.title, e.text, { kind: e.kind, symbol: e.symbol, ticket_id: e.ticket_id });
+    if (events.length > MOST) this.show(`${events.length - MOST} more alerts`, "Open Trader to see them all.", { kind: "news", symbol: null, ticket_id: null });
   }
 }
 
-module.exports = { Notices };
+const shares = (t) => `${t.filled || t.qty} ${t.symbol}`;
+
+/**
+ * Approves or dismisses an order from the buttons on its notification. The server checks it again, just as for the dialog in the app.
+ * Resolves with what to say next, or null.
+ */
+async function answerOrder(address, id, yes, request = fetch) {
+  const url = `${address}/api/moomoo/tickets/${id}`;
+  let r;
+  try {
+    const response = await request(`${url}/${yes ? "approve" : "dismiss"}`, { method: "POST", headers: { Origin: address }, signal: AbortSignal.timeout(90000) });
+    r = await response.json();
+    if (!response.ok) return { title: yes ? "Not sent" : "Not dismissed", text: r.error ?? "Something went wrong.", review: yes };
+  } catch {
+    return { title: "Trader didn't answer", text: "Open Trader to see whether the order was sent.", review: true };
+  }
+  if (!yes) return null;
+  if (r.status === "filled") return { title: `${r.side === "buy" ? "Bought" : "Sold"} ${shares(r)}`, text: `At ${r.fill_price ?? r.price}. ${r.label}.${r.stop_state === "failed" ? " Its stop loss is NOT in place." : ""}`, review: r.stop_state === "failed" };
+  if (r.status === "sent") return { title: `Sent to Moomoo: ${r.side} ${shares(r)}`, text: "You get a notification when it fills." };
+  return { title: r.status === "unclear" ? "Moomoo didn't confirm the order" : "Moomoo didn't accept the order", text: r.message ?? "Open Trader to see more.", review: true };
+}
+
+module.exports = { Notices, answerOrder };

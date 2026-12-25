@@ -5,8 +5,9 @@ import { MonthHeatmap, TimeChart, TradeHistogram } from "../charts/viz";
 import { chartDate, compact, money, percent, price, qty, signedMoney, signedPercent, tone } from "../format";
 import { INTERVALS, attempt, useApp } from "../store";
 import type { Backtest, Metrics, Spec, Strategy, Trade } from "../types";
-import { Button, Confirm, Field, Icon, Info, Modal, Note, NumberInput, Segmented, Select, Table, Tabs, TextInput } from "../ui";
+import { Button, Confirm, Field, Icon, Info, Note, NumberInput, Segmented, Select, Table, Tabs, TextInput } from "../ui";
 import { Rules, ind } from "../panels/Rules";
+import { RunDialog } from "../panels/Runs";
 import { CodeEditor } from "./CodeEditor";
 
 const CODE = `def signals(df, ta):
@@ -69,13 +70,6 @@ function Results({ r, name, theme }: { r: Backtest; name: string; theme: string 
   </div>;
 }
 
-function RunDialog({ strategy, onClose }: { strategy: Strategy; onClose: () => void }) {
-  const s = useApp(), [account, setAccount] = useState(String(s.accountId ?? "")), [interval, setInterval] = useState(s.interval), [busy, setBusy] = useState(false);
-  return <Modal title={`Run ${strategy.name} in simulation`} onClose={onClose} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!account} onClick={async () => { setBusy(true); const r = await attempt(() => api("automations", "POST", { strategy_id: strategy.id, account_id: +account, symbol: s.symbol, interval }), "Automation started"); setBusy(false); if (r) { s.set({ accountId: +account }); onClose(); } }}>Start automation</Button></>}>
-    <p>It checks {s.symbol} each time a bar closes and trades by itself with pretend money. It only runs while Trader is open. Stop it any time under Accounts.</p>
-    <Field label="Account"><Select wide label="Account" value={account} onChange={setAccount} options={s.accounts.map((a) => [String(a.id), `${a.name} (${a.currency})`])} /></Field><Field label="Bar size"><Segmented small label="Bar size" value={interval} onChange={setInterval} options={INTERVALS} /></Field></Modal>;
-}
-
 type Work = { id: number | null; name: string; spec: Spec; base: string };
 const work = (x: Strategy): Work => ({ id: x.id, name: x.name, spec: x.spec, base: JSON.stringify([x.name, x.spec]) });
 export default function Strategies() {
@@ -115,7 +109,7 @@ export default function Strategies() {
             <details className="fold"><summary>Test settings<span>{test.start || test.end ? `${test.start || "start"} to ${test.end || "now"}` : "All available history"}</span></summary><div className="grid-2">
               <Field label="From"><span className="input"><input type="date" aria-label="From date" value={test.start} onChange={(e) => setTest({ ...test, start: e.target.value })} /></span></Field><Field label="To"><span className="input"><input type="date" aria-label="To date" value={test.end} onChange={(e) => setTest({ ...test, end: e.target.value })} /></span></Field>
               <Field label="Starting cash"><NumberInput label="Starting cash" min={1} value={test.cash} onChange={(cash) => setTest({ ...test, cash })} /></Field><Field label="Unseen part" info="The most recent share of the data, reported separately so you can spot rules that only fit the past."><NumberInput label="Unseen part" unit="%" min={0} max={80} value={test.holdout} onChange={(holdout) => setTest({ ...test, holdout })} /></Field></div></details>
-            <div className="row"><Button kind="primary" icon="play" busy={busy === "test"} disabled={review && !dirty} onClick={backtest}>Run backtest</Button><Button disabled={!w.id || dirty || review} title={dirty ? "Save first" : undefined} onClick={() => setRun(true)}>Run in simulation</Button></div></footer></section>
+            <div className="row"><Button kind="primary" icon="play" busy={busy === "test"} disabled={review && !dirty} onClick={backtest}>Run backtest</Button><Button disabled={!w.id || dirty || review} title={dirty ? "Save first" : undefined} onClick={() => setRun(true)}>Run it</Button></div></footer></section>
         <section className="panel report-pane" aria-label="Backtest results" aria-busy={busy === "test"}>{result ? <Results r={result} name={w.name} theme={s.theme + s.safeColors} /> : <div className="empty tall"><h3>No test yet</h3><p>Run a backtest to see how these rules would have done on {s.symbol}, next to simply buying and holding.</p></div>}</section></>}
       {run && current && <RunDialog strategy={current} onClose={() => setRun(false)} />}
       {del && w?.id && <Confirm title={`Delete ${w.name}?`} text="Automations already running a copy of it keep going." action="Delete strategy" onClose={() => setDel(false)} onYes={() => attempt(async () => { await api(`strategies/${w.id}`, "DELETE"); setW(null); s.set({ strategyId: null }); await s.loadStrategies(); }, "Strategy deleted")} />}
