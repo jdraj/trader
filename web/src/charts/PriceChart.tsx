@@ -15,10 +15,12 @@ export interface ChartLine { id: string; price: number; label: string; color: "e
 export interface Marker { time: number; buy: boolean; text: string }
 interface Props {
   data: ChartData; live: Bar | null; interval: string; theme: string; safeColors: boolean; lines: ChartLine[]; markers: Marker[]; drawings: Shape[]; mode: Mode;
-  onDraw: (d: Shape[]) => void; onDrawn: () => void; onRemoveStudy: (i: number) => void; labels: Record<string, string>; focusTime?: number | null;
+  onDraw: (d: Shape[]) => void; onDrawn: () => void; onRemoveStudy: (i: number) => void; /** How many bars fit between the left edge and the newest one. */ onBars?: (n: number) => void; labels: Record<string, string>; focusTime?: number | null;
 }
 const T = (n: number) => n as UTCTimestamp;
 const STEP: Record<string, number> = { "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400, "1wk": 604800 };
+/** A drawing the user changed is theirs, so the assistant leaves it alone from then on. */
+const mine = ({ by: _, ...s }: Shape): Shape => s;
 const TINTS = ["Lime", "Blue", "Orange", "Yellow", "Pink", "Plain"];
 
 export function studyLabel(s: { name: string; params: Record<string, unknown> }, labels: Record<string, string>) {
@@ -68,13 +70,15 @@ export default function PriceChart(p: Props) {
     api.panes().forEach((x, i) => x.setStretchFactor(i ? 1 : Math.max(3, pane * 1.6)));
     const layer = new DrawingLayer(() => {
       const { data, drawings, interval } = live.current, m = moving.current;
-      return { shapes: m ? drawings.map((s) => (s.id === m.id ? m : s)) : drawings, pending: pending.current, selected: picked.current, times: data.times, step: STEP[interval], intraday: !["1d", "1wk"].includes(interval) };
+      const legend = box.current?.parentElement?.querySelector<HTMLElement>(".legend");
+      return { covered: legend ? ([...legend.children] as HTMLElement[]).map((x) => { const l = legend.offsetLeft + x.offsetLeft, t = legend.offsetTop + x.offsetTop; return [l, t, l + x.offsetWidth, t + x.offsetHeight]; }) : [], shapes: m ? drawings.map((s) => (s.id === m.id ? m : s)) : drawings, pending: pending.current, selected: picked.current, times: data.times, step: STEP[interval], intraday: !["1d", "1wk"].includes(interval) };
     }, colors);
     candles.attachPrimitive(layer);
     chart.current = { api, candles, volume, studies, markers: createSeriesMarkers(candles, []), layer, lines: new Map() };
 
     const move = (e: MouseEventParams) => setHover(e.time === undefined || e.logical === undefined ? null : Math.round(e.logical));
     api.subscribeCrosshairMove(move);
+    api.timeScale().subscribeVisibleLogicalRangeChange((r) => r && live.current.onBars?.(live.current.data.times.length - Math.floor(r.from)));
     const layout = () => { let y = 0; setPaneTops(api.panes().map((x) => { const top = y; y += x.getHeight() + 1; return top; })); };
     const watch = new ResizeObserver(() => requestAnimationFrame(() => chart.current?.api === api && layout()));
     watch.observe(box.current!); requestAnimationFrame(() => chart.current?.api === api && layout());
@@ -199,7 +203,7 @@ export default function PriceChart(p: Props) {
       if (!moving.current && Math.hypot(dx, dy) < 3) return;
       const points = s.points.map((q, i) => (hit.handle >= 0 && i !== hit.handle ? q : c.layer.point(was[i].x + dx, was[i].y + dy, hit.handle >= 0 && !ev.altKey ? live.current.data : undefined) ?? q));
       if (points.every((q) => q.p > 0)) { moving.current = { ...s, points }; redraw(); }
-    }, () => { const m = moving.current; moving.current = null; if (m) live.current.onDraw(live.current.drawings.map((x) => (x.id === m.id ? m : x))); });
+    }, () => { const m = moving.current; moving.current = null; if (m) live.current.onDraw(live.current.drawings.map((x) => (x.id === m.id ? mine(m) : x))); });
   };
   const over = (e: React.PointerEvent) => {
     const c = chart.current, at = place(e);
@@ -208,7 +212,7 @@ export default function PriceChart(p: Props) {
     if (s && s.id !== "done") { const q = c.layer.point(at.x, at.y, e.altKey ? undefined : live.current.data); if (q) { s.points[s.points.length - 1] = q; redraw(); } return; }
     box.current!.style.cursor = !inside(c, at) || p.mode !== "none" ? "" : grab(at.y) ? "ns-resize" : c.layer.hit(at.x, at.y) ? "pointer" : "";
   };
-  const chosen = p.drawings.find((s) => s.id === selected), edit = (change: Partial<Shape>) => p.onDraw(p.drawings.map((s) => (s.id === selected ? { ...s, ...change } : s)));
+  const chosen = p.drawings.find((s) => s.id === selected), edit = (change: Partial<Shape>) => p.onDraw(p.drawings.map((s) => (s.id === selected ? { ...mine(s), ...change } : s)));
   const retype = (e: React.MouseEvent) => {
     const c = chart.current, at = place(e), hit = p.mode === "none" && c?.layer.hit(at.x, at.y), s = hit && p.drawings.find((x) => x.id === hit.id);
     if (c && s && s.kind === "text") setTyping({ shape: s, x: c.layer.x(s.points[0].t), y: c.layer.y(s.points[0].p) });
@@ -216,7 +220,7 @@ export default function PriceChart(p: Props) {
   const typed = (text: string) => {
     if (!typing) return;
     const rest = p.drawings.filter((s) => s.id !== typing.shape.id);
-    if (text.trim()) p.onDraw([...rest, { ...typing.shape, text: text.trim() }]); else if (rest.length < p.drawings.length) p.onDraw(rest);
+    if (text.trim()) p.onDraw([...rest, { ...mine(typing.shape), text: text.trim() }]); else if (rest.length < p.drawings.length) p.onDraw(rest);
     setTyping(null);
   };
 

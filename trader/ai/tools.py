@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, options, paper, runs, strategies
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, options, paper, runs, strategies, study
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -29,16 +29,42 @@ class GetPrices(Strict):
 
 
 class UpdateChart(Strict):
-    """Change what the user's chart shows. Fields left out stay as they are; lists replace what was there."""
+    """Change what the user's chart shows. Fields left out stay as they are; the list of indicators replaces what was there."""
     symbol: str | None = None
     interval: Interval | None = None
     indicators: list[IndicatorRequest] | None = Field(None, max_length=8)
-    lines: list["ChartLine"] | None = Field(None, max_length=12, description="Horizontal price levels to draw")
 
 
-class ChartLine(Strict):
-    price: float
-    label: str = Field(max_length=40)
+class StudyChart(Strict):
+    """Measure a chart: its turning points, support and resistance levels, trend lines, channels, Fibonacci retracements, trend and momentum.
+    Each find has an id that draw_on_chart can draw. Use it before judging or drawing on a chart, instead of get_prices."""
+    symbol: str
+    interval: Interval = "1d"
+    bars: int = Field(200, ge=study.MIN_BARS, le=study.MAX_BARS, description="How far back to look")
+
+
+class DrawPoint(Strict):
+    time: str | None = Field(None, description="Time of the bar: 2026-01-31, or 2026-01-31 14:30 in the exchange's time. Not needed for a level")
+    price: float | None = Field(None, description="Not needed for a vertical line")
+
+
+class Drawing(Strict):
+    id: str | None = Field(None, description="Something the study found, such as F1, L2, T1 or C1. Prefer this")
+    kind: Literal[tuple(study.POINTS)] | None = Field(None, description="Only without an id, for a drawing of your own")
+    points: list[DrawPoint] | None = Field(None, max_length=3, description="Only with kind. level, vertical, text: 1. trend, ray: 2. box: 2 opposite corners. "
+                                           "fib: where the move started, then where it ended. channel: 2 on the first line, 1 on the second")
+    label: str = Field("", max_length=32, description="Two to four words shown on the chart, such as: Support, tested 3 times. Leave out prices, the chart shows them")
+
+
+class DrawOnChart(Strict):
+    """Draw on a symbol's chart. The user can move or delete what you draw. Replaces your earlier drawings on that symbol, never the user's own.
+    It doesn't switch charts: if the user's chart shows something else, call update_chart too."""
+    symbol: str
+    interval: Interval = "1d"
+    study: str | None = Field(None, description="The study the ids come from")
+    drawings: list[Drawing] = Field(max_length=10, description="An empty list only removes yours")
+    keep_earlier: bool = Field(False, description="True adds to your earlier drawings")
+    add_indicators: list[IndicatorRequest] = Field(default_factory=list, max_length=2, description="Shown next to the ones already there. Only if your reading rests on them")
 
 
 class ListStrategies(Strict):
@@ -298,9 +324,6 @@ class AskBrain(Strict):
     limit: int = Field(30, ge=1, le=100)
 
 
-UpdateChart.model_rebuild()
-
-
 def _num(v):
     return None if v is None or v != v else float(f"{v:.6g}")
 
@@ -329,6 +352,13 @@ def update_chart(a: UpdateChart, emit):
         item["params"] = indicators.clean_params(item["name"], item["params"])
     emit({"type": "chart", "change": change})
     return {"ok": True}
+
+
+def draw_on_chart(a: DrawOnChart, emit):
+    made = study.shapes(a.symbol, a.interval, a.study, [d.model_dump() for d in a.drawings])
+    extra = [{"name": i.name, "params": indicators.clean_params(i.name, i.params)} for i in a.add_indicators]
+    emit({"type": "draw", "symbol": market.clean_symbol(a.symbol), "interval": a.interval, "shapes": made, "keep": a.keep_earlier, "indicators": extra})
+    return {"drawn": len(made)}
 
 
 def _save(a, kind, emit):
@@ -442,6 +472,8 @@ TOOLS = {
     "search_symbols": (SearchSymbols, lambda a, e: market.search(a.query)),
     "get_prices": (GetPrices, get_prices),
     "update_chart": (UpdateChart, update_chart),
+    "study_chart": (StudyChart, lambda a, e: study.make(a.symbol, a.interval, a.bars)),
+    "draw_on_chart": (DrawOnChart, draw_on_chart),
     "list_strategies": (ListStrategies, lambda a, e: strategies.all_strategies()),
     "save_rule_strategy": (SaveRuleStrategy, lambda a, e: _save(a, "rules", e)),
     "save_python_strategy": (SavePythonStrategy, lambda a, e: _save(a, "python", e)),
