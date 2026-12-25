@@ -64,11 +64,11 @@ CREATE TABLE IF NOT EXISTS tickets(
   price_source TEXT NOT NULL, stop_loss REAL, reason TEXT, source TEXT NOT NULL, created REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'waiting', message TEXT, sent REAL, order_id TEXT, filled REAL NOT NULL DEFAULT 0, fill_price REAL,
   stop_state TEXT, stop_order_id TEXT, stop_message TEXT, stop_tried REAL, stop_n INTEGER NOT NULL DEFAULT 0,
-  run_id INTEGER, bar REAL, watch_stop REAL, target REAL, why TEXT, expires REAL);
+  run_id INTEGER, bar REAL, watch_stop REAL, target REAL, why TEXT, expires REAL, multiplier REAL NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY, account TEXT NOT NULL, env TEXT NOT NULL, label TEXT NOT NULL, strategy_id INTEGER, name TEXT NOT NULL,
   spec TEXT NOT NULL, symbol TEXT NOT NULL, currency TEXT NOT NULL, interval TEXT NOT NULL, budget REAL NOT NULL,
-  active INTEGER NOT NULL DEFAULT 1, last_bar REAL NOT NULL, message TEXT, created REAL NOT NULL, missing REAL);
+  active INTEGER NOT NULL DEFAULT 1, last_bar REAL NOT NULL, message TEXT, created REAL NOT NULL, missing REAL, prices TEXT);
 CREATE TABLE IF NOT EXISTS fills(
   id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, ticket_id INTEGER NOT NULL, leg TEXT NOT NULL, side TEXT NOT NULL,
   qty REAL NOT NULL, price REAL NOT NULL, time REAL NOT NULL);
@@ -82,8 +82,9 @@ CREATE TABLE IF NOT EXISTS alert_events(
 """
 
 # Columns that tables made by an earlier version don't have yet.
-ADDED = {"chats": {"setup": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
-         "tickets": {"stop_n": "INTEGER NOT NULL DEFAULT 0", "run_id": "INTEGER", "bar": "REAL", "watch_stop": "REAL", "target": "REAL", "why": "TEXT", "expires": "REAL"}}
+ADDED = {"runs": {"prices": "TEXT"}, "chats": {"setup": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
+         "tickets": {"stop_n": "INTEGER NOT NULL DEFAULT 0", "run_id": "INTEGER", "bar": "REAL", "watch_stop": "REAL", "target": "REAL", "why": "TEXT", "expires": "REAL",
+                     "multiplier": "REAL NOT NULL DEFAULT 1"}}
 
 _ready: set[str] = set()
 

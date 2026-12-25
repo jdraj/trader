@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { api, usePolled } from "../api";
 import { Allocation } from "../charts/viz";
 import { desktop, OpenDSetup } from "../desktop";
-import { money, price, qty, signedMoney, sourceName, tone, when } from "../format";
+import { day, money, price, qty, signedMoney, sourceName, tone, when } from "../format";
+import { contracts, named, parseOption } from "../options";
 import { attempt, useApp } from "../store";
 import type { Instrument, LiveTicket, MoomooAccount, MoomooDetail, MoomooPosition, MoomooStatus, RunList } from "../types";
 import { Button, Confirm, Field, Icon, Info, Modal, Note, NumberInput, Segmented, Switch, Table, Tabs } from "../ui";
@@ -10,7 +11,8 @@ import { Today, Runs } from "./Runs";
 import type { Draft } from "./Ticket";
 
 const Kind = ({ real }: { real: boolean }) => <span className={`money ${real ? "real" : ""}`}>{real ? "Real money" : "Paper"}</span>;
-const line = (t: LiveTicket) => `${t.side === "buy" ? "Buy" : "Sell"} ${qty(t.qty)} ${t.symbol}`;
+const amount = (symbol: string, n: number) => (parseOption(symbol) ? `${contracts(n)} of ${named(symbol)}` : `${qty(n)} ${symbol}`);
+const line = (t: LiveTicket) => `${t.side === "buy" ? "Buy" : "Sell"} ${amount(t.symbol, t.qty)}`;
 const STATUS: Record<LiveTicket["status"], string> = { waiting: "Waiting for you", sending: "Sending", sent: "At Moomoo", filled: "Filled", cancelled: "Cancelled", failed: "Not accepted", unclear: "Unclear", dismissed: "Dismissed", expired: "Expired" };
 const STOP: Record<string, string> = { waiting: "goes in after the buy fills", sending: "being placed", placed: "in place at Moomoo", failed: "NOT in place", unclear: "unclear, check the Moomoo app", releasing: "being cancelled for a sale", released: "cancelled for a sale", filled: "sold these shares", gone: "NOT in place, cancelled at Moomoo" };
 
@@ -47,7 +49,7 @@ export function ReviewOrder({ id }: { id: number }) {
   const s = useApp(), [t, setT] = useState<LiveTicket>(), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   const load = () => attempt(async () => setT((await api<LiveTicket[]>("moomoo/tickets")).find((x) => x.id === id)));
   useEffect(() => { load(); }, [id]);
-  const { data: now } = usePolled<{ price: number; source: string }>(() => (t ? api(`moomoo/quote?symbol=${encodeURIComponent(t.symbol)}`) : new Promise(() => {})), t?.symbol ?? "", 10000);
+  const { data: now } = usePolled<{ price: number; bid?: number | null; ask?: number | null; source: string }>(() => (t ? api(`moomoo/quote?symbol=${encodeURIComponent(t.symbol)}`) : new Promise(() => {})), t?.symbol ?? "", 10000);
   const close = () => s.set({ reviewing: null });
   if (!t) return null;
   const done = () => { s.loadMoomoo(); close(); };
@@ -55,22 +57,24 @@ export function ReviewOrder({ id }: { id: number }) {
     setBusy(true); setProblem("");
     try {
       const r = await api<LiveTicket>(`moomoo/tickets/${id}/approve`, "POST");
-      s.toast(r.status === "filled" ? `${r.side === "buy" ? "Bought" : "Sold"} ${qty(r.filled)} ${r.symbol} at ${price(r.fill_price)}` : r.status === "sent" ? "Order sent to Moomoo" : r.message ?? STATUS[r.status], ["failed", "unclear"].includes(r.status) || r.stop_state === "failed");
+      s.toast(r.status === "filled" ? `${r.side === "buy" ? "Bought" : "Sold"} ${amount(r.symbol, r.filled)} at ${price(r.fill_price)}` : r.status === "sent" ? "Order sent to Moomoo" : r.message ?? STATUS[r.status], ["failed", "unclear"].includes(r.status) || r.stop_state === "failed");
       done();
     } catch (e) { setProblem((e as Error).message); await load(); }
     setBusy(false);
   };
-  const real = t.env === "real", value = t.price * t.qty;
+  const real = t.env === "real", value = t.price * t.qty * t.multiplier, option = parseOption(t.symbol);
   return <Modal title={real ? "Approve this real order?" : "Approve this paper order?"} onClose={close} actions={t.status === "waiting" ? <>
     <Button onClick={() => attempt(async () => { await api(`moomoo/tickets/${id}/dismiss`, "POST"); done(); }, "Order dismissed")}>Dismiss</Button>
     <Button kind={t.side} busy={busy} onClick={approve}>{real ? "Send real order" : "Send paper order"}</Button></> : <Button onClick={done}>Close</Button>}>
-    <p className="review-lead">{line(t)}</p><p className="row wrap"><Kind real={real} /><span className="muted">{t.label}. {t.name}</span></p>
+    <p className="review-lead">{line(t)}</p><p className="row wrap"><Kind real={real} /><span className="muted">{t.label}{!option && `. ${t.name}`}</span></p>
     <dl className="summary"><div><dt>Order type</dt><dd>{t.type === "limit" ? `Limit at ${price(t.price)}, good for today` : "Market, good for today"}</dd></div>
-      <div><dt>Price now</dt><dd>{now ? `${price(now.price)} (${now.source})` : "Checking"}</dd></div>
+      <div><dt>Price now</dt><dd>{now ? `${now.bid && now.ask ? `${price(now.bid)} to sell, ${price(now.ask)} to buy` : price(now.price)} (${now.source})` : "Checking"}</dd></div>
       <div><dt>{t.type === "limit" ? "Order value" : "About"}</dt><dd>{money(value, t.currency)}</dd></div>
-      {t.side === "buy" && <div><dt>Stop loss</dt><dd>{t.stop_loss ? `${price(t.stop_loss)}, about ${money((t.price - t.stop_loss) * t.qty, t.currency)} at risk` : t.watch_stop ? `${price(t.watch_stop)}, watched by Trader` : "None"}</dd></div>}
+      {option && t.side === "buy" && <><div><dt>Most you can lose</dt><dd>{money(value, t.currency)}, plus fees</dd></div><div><dt>Break-even on {day(option.expiry)}</dt><dd>{option.underlying} at {price(option.strike + (option.kind === "call" ? 1 : -1) * t.price)}</dd></div></>}
+      {!option && t.side === "buy" && <div><dt>Stop loss</dt><dd>{t.stop_loss ? `${price(t.stop_loss)}, about ${money((t.price - t.stop_loss) * t.qty, t.currency)} at risk` : t.watch_stop ? `${price(t.watch_stop)}, watched by Trader` : "None"}</dd></div>}
       {!!t.target && <div><dt>Take profit</dt><dd>{price(t.target)}, watched by Trader</dd></div>}</dl>
     {t.reason && <p><b>Why:</b> {t.reason}</p>}
+    {option && t.side === "buy" && <p className="muted">Sell it before the market closes on {day(option.expiry)} to keep what it's worth. If it's worth something at the end, Moomoo can turn each contract into {option.kind === "call" ? "buying" : "selling"} {t.multiplier} {option.underlying} at {price(option.strike)}, about {money(option.strike * t.multiplier, t.currency)}.</p>}
     {t.source === "ai" && <p className="muted">Written by the assistant.</p>}
     {t.side === "buy" && (!!t.watch_stop || !!t.target) && <p className="muted">When the price reaches {t.watch_stop && t.target ? "the stop loss or take profit" : t.target ? "the take profit" : "the stop loss"}, Trader writes a sell order for you to approve. It can only do that while it's running.</p>}
     {t.type === "market" && <p className="muted">A market order fills at whatever price is available, which can differ from the one above.</p>}
@@ -99,7 +103,7 @@ export function MoomooAccounts() {
   if (!m) return <div className="loading"><span className="spinner" /></div>;
   if (!m.on) return <div className="empty tall"><Icon name="accounts" size={28} /><h3>Connect Moomoo</h3><p>See your Moomoo accounts here and place orders that you approve one by one. Start with Moomoo's paper account.</p><Button kind="primary" onClick={() => s.set({ view: "settings" })}>Set up in Settings</Button></div>;
   const waiting = tickets.filter((t) => t.status === "waiting"), trouble = tickets.filter((t) => t.stop_state === "failed" || t.stop_state === "gone" || t.stop_state === "unclear" || t.status === "unclear");
-  const sell = (p: MoomooPosition) => { s.set({ symbol: p.symbol, interval: "1d", view: "chart", side: "order", sideOpen: true, brokerId: id }); };
+  const sell = (p: MoomooPosition) => { if (parseOption(p.symbol)) return s.set({ pendingOption: { symbol: p.symbol, side: "sell" }, view: "options" }); s.set({ symbol: p.symbol, interval: "1d", view: "chart", side: "order", sideOpen: true, brokerId: id }); };
   return <>
     {!m.connected && <Note><div className="row wrap">{m.message}<Button small onClick={() => attempt(s.loadMoomoo)}>Try again</Button></div></Note>}
     {trouble.map((t) => <Note key={t.id} kind="bad">{t.status === "unclear" ? `${line(t)}: ${t.message}` : `The stop loss for ${line(t).toLowerCase()} is ${STOP[t.stop_state!]}. ${t.stop_message ?? ""}`}</Note>)}
@@ -109,18 +113,18 @@ export function MoomooAccounts() {
     {m.connected && !m.accounts.length && <p className="empty">OpenD is connected, but this login has no securities accounts.</p>}
     {error && <Note kind="bad">{error}</Note>}
     {a && <div className="stats">{([["Account value", a.total], ["Cash", a.cash], ["Invested", a.invested], ["Buying power", a.power]] as const).map(([k, v]) => <div className="stat" key={k}><span>{k}</span><b>{v === null ? "Not available" : money(v, a.currency)}</b></div>)}</div>}
-    {a && a.positions.length > 1 && new Set(a.positions.map((p) => p.currency)).size === 1 && <section className="panel pad holdings"><h2>What you hold</h2><Allocation currency={a.positions[0].currency} parts={a.positions.map((p) => ({ name: p.symbol, value: Math.abs(p.value ?? 0) }))} /></section>}
+    {a && a.positions.length > 1 && new Set(a.positions.map((p) => p.currency)).size === 1 && <section className="panel pad holdings"><h2>What you hold</h2><Allocation currency={a.positions[0].currency} parts={a.positions.map((p) => ({ name: named(p.symbol), value: Math.abs(p.value ?? 0) }))} /></section>}
     <section className="panel"><Tabs label="Moomoo details" value={tab} onChange={setTab} options={[["positions", "Positions", a?.positions.length], ["orders", "Today's orders", a?.orders.length], ["app", "Orders from this app", tickets.length], ["runs", "Strategies", running?.runs.filter((r) => r.active).length]]} />
       {tab === "positions" && <Table label="Positions" rows={a?.positions ?? []} id={(p) => p.code} empty="No positions in this account." columns={[
-        { key: "symbol", title: "Symbol", cell: (p) => <><button type="button" className="link" onClick={() => s.set({ symbol: p.symbol, view: "chart" })}>{p.symbol}</button> <small className="muted">{p.name}</small></>, sort: (p) => p.symbol },
+        { key: "symbol", title: "Symbol", cell: (p) => <><button type="button" className="link" onClick={() => (parseOption(p.symbol) ? sell(p) : s.set({ symbol: p.symbol, view: "chart" }))}>{named(p.symbol)}</button> {!parseOption(p.symbol) && <small className="muted">{p.name}</small>}</>, sort: (p) => p.symbol },
         { key: "qty", title: "Quantity", num: true, cell: (p) => qty(p.qty) }, { key: "cost", title: "Cost", num: true, cell: (p) => price(p.cost) }, { key: "last", title: "Last", num: true, cell: (p) => price(p.last) },
         { key: "value", title: "Value", num: true, sort: (p) => p.value ?? 0, cell: (p) => (p.value === null ? "" : money(p.value, p.currency)) }, { key: "gain", title: "Profit or loss", num: true, sort: (p) => p.gain ?? 0, cell: (p) => (p.gain === null ? "" : <span className={tone(p.gain)}>{signedMoney(p.gain, p.currency)}</span>) },
         { key: "act", title: "", cell: (p) => <Button small onClick={() => sell(p)}>Trade</Button> }]} />}
       {tab === "orders" && <Table label="Today's orders" rows={a?.orders ?? []} id={(o) => o.id} empty="No orders today." columns={[
-        { key: "time", title: "Time", cell: (o) => o.time.slice(5, 16), sort: (o) => o.time }, { key: "symbol", title: "Symbol", cell: (o) => o.symbol, sort: (o) => o.symbol }, { key: "side", title: "Order", cell: (o) => `${o.side === "buy" ? "Buy" : "Sell"}, ${o.type}` },
+        { key: "time", title: "Time", cell: (o) => o.time.slice(5, 16), sort: (o) => o.time }, { key: "symbol", title: "Symbol", cell: (o) => named(o.symbol), sort: (o) => o.symbol }, { key: "side", title: "Order", cell: (o) => `${o.side === "buy" ? "Buy" : "Sell"}, ${o.type}` },
         { key: "qty", title: "Filled", num: true, cell: (o) => `${qty(o.filled)} of ${qty(o.qty)}` }, { key: "price", title: "Price", num: true, cell: (o) => price(o.fill_price || o.trigger || o.price) || "Market" },
         { key: "status", title: "Status", cell: (o) => <span className={`chip ${o.status === "Filled" ? "filled" : o.status === "Rejected" ? "rejected" : ""}`} title={o.message ?? undefined}>{o.status}</span> },
-        { key: "act", title: "", cell: (o) => o.open && <Button small onClick={() => setCancel({ id: o.id, text: `${o.side === "buy" ? "Buy" : "Sell"} ${qty(o.qty)} ${o.symbol}, ${o.type}.` })}>Cancel</Button> }]} />}
+        { key: "act", title: "", cell: (o) => o.open && <Button small onClick={() => setCancel({ id: o.id, text: `${o.side === "buy" ? "Buy" : "Sell"} ${amount(o.symbol, o.qty)}, ${o.type}.` })}>Cancel</Button> }]} />}
       {tab === "app" && <Tickets rows={tickets} reload={again} />}
       {tab === "runs" && <Runs rows={running?.runs ?? []} reload={runsAgain} />}</section>
     {cancel && <Confirm title="Cancel this order at Moomoo?" text={`${cancel.text} If it's a stop loss, those shares are no longer protected.`} action="Cancel order" onClose={() => setCancel(null)} onYes={() => attempt(async () => { await api(`moomoo/accounts/${id}/orders/${cancel.id}`, "DELETE"); reload(); }, "Cancel request sent")} />}
@@ -140,9 +144,10 @@ export function MoomooSetup() {
     {m.on && <>{busy ? <p className="row"><span className="spinner" />Connecting</p> : m.connected ? <p className="row"><Icon name="check" size={16} />Connected. {m.accounts.length} {m.accounts.length === 1 ? "account" : "accounts"} found.</p> : <Note><div className="row wrap">{m.message}<Button small onClick={() => attempt(s.loadMoomoo)}>Try again</Button></div></Note>}
       <div className="rows">
         <div><span><b>Allow real-money orders</b><small>Off means only Moomoo's paper accounts can be used. To send real orders, also click Unlock in OpenD and enter your trading password there. This app never asks for it.</small></span><Switch label="Allow real-money orders" on={m.real} onChange={(real) => (real ? setAsk(true) : change({ real }, "Real-money orders are off"))} /></div>
+        {m.real && <div><span><b>Allow buying options with real money</b><small>The most you can lose on an option is what you pay for it, and losing all of it is common. Try the paper account for options first.</small></span><Switch label="Allow buying options with real money" on={m.real_options} onChange={(real_options) => change({ real_options }, real_options ? "Options with real money are on" : "Options with real money are off")} /></div>}
         <div><span><b>Largest real buy</b><small>The app refuses real buys above this amount, converted to ringgit.</small></span><span className="row"><NumberInput label="Largest real buy" value={largest} min={1} unit="MYR" onChange={setLargest} />{largest !== m.largest && <Button small kind="primary" disabled={!largest} onClick={() => change({ largest: largest! }, "Limit saved")}>Save</Button>}</span></div>
         <div><span><b>Daily loss limit <Info about="the daily loss limit">Counts what your strategies on Moomoo made or lost since 8 am Malaysian time, before fees, including shares they still hold. Paper and real accounts are counted apart. It doesn't sell anything: prices can keep falling after it's reached. Raising the limit lets you start strategies again the same day.</Info></b><small>When strategies lose this much in a day, Trader stops them and won't buy in that kind of account until the next day.</small></span><span className="row"><NumberInput label="Daily loss limit" value={loss} min={1} unit="MYR" onChange={setLoss} />{loss !== m.day_loss && <Button small kind="primary" disabled={!loss} onClick={() => change({ day_loss: loss! }, "Limit saved")}>Save</Button>}</span></div>
-        <div><span><b>Live prices <Info about="live prices">When Moomoo gives your account live prices for programs, Trader uses them everywhere. Other prices stream from Yahoo Finance. The history on charts always comes from Yahoo.</Info></b><small>Depends on the quote plan of your Moomoo account.</small>{prices && <span className="live-prices">{prices.map((p) => <span key={p.market} className={`chip ${p.live ? "filled" : ""}`}>{p.market}: {p.live ? "live" : "not included"}</span>)}</span>}</span><Button small disabled={!m.connected} onClick={() => attempt(async () => setPrices(await api("moomoo/prices")))}>Check</Button></div>
+        <div><span><b>Live prices <Info about="live prices">When Moomoo gives your account live prices for programs, Trader uses them everywhere. Other prices stream from Yahoo Finance. Strategies on Moomoo use its price history when your account includes it. Charts and backtests always use Yahoo's.</Info></b><small>Depends on the quote plan of your Moomoo account.</small>{prices && <span className="live-prices">{prices.map((p) => <span key={p.market} className={`chip ${p.live ? "filled" : ""}`}>{p.market}: {p.live ? "live" : "not included"}</span>)}</span>}</span><Button small disabled={!m.connected} onClick={() => attempt(async () => setPrices(await api("moomoo/prices")))}>Check</Button></div>
         <div><span><b>OpenD port</b><small>Leave at 11111 unless you changed it in OpenD.</small></span><span className="row"><NumberInput label="OpenD port" value={port} min={1} max={65535} onChange={setPort} />{port !== m.port && <Button small kind="primary" disabled={!port} onClick={() => change({ port: port! })}>Save</Button>}</span></div></div></>}
     {ask && <Confirm title="Allow real-money orders?" text={`Orders you approve will then spend real money in your Moomoo account, up to RM${m.largest.toLocaleString()} per buy. Try a Moomoo paper account first. You can switch this off any time.`} action="Allow real orders" onClose={() => setAsk(false)} onYes={() => change({ real: true }, "Real-money orders are on")} />}
   </section></>;

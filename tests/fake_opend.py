@@ -8,8 +8,8 @@ import threading
 HEAD = "<1s1sI2B2I20s8s"
 NAMES = {1001: "InitConnect", 1002: "GetGlobalState", 1004: "KeepAlive", 2001: "Trd_GetAccList", 2008: "Trd_SubAccPush", 2101: "Trd_GetFunds",
          2102: "Trd_GetPositionList", 2201: "Trd_GetOrderList", 2202: "Trd_PlaceOrder", 2205: "Trd_ModifyOrder", 2221: "Trd_GetHistoryOrderList",
-         3203: "Qot_GetSecuritySnapshot"}
-PAPER, REAL = 111, 18446744073709551000  # real ids don't fit in a JavaScript number
+         3103: "Qot_RequestHistoryKL", 3203: "Qot_GetSecuritySnapshot"}
+PAPER, PAPER_OPTIONS, REAL = 111, 222, 18446744073709551000  # real ids don't fit in a JavaScript number
 STOP = 10
 
 
@@ -18,6 +18,7 @@ class FakeOpenD:
         from moomoo.common.pb import Trd_Common_pb2 as common
         self.common = common
         self.orders, self.positions, self.placed = [], [], []
+        self.options, self.history, self.history_error = False, {}, None  # code: (time, price)
         self.quotes, self.asked = {}, 0  # code: price now and at the close before
         self.locked, self.reject, self.lose_reply, self.fill = False, None, False, True
         self.server = socket.create_server(("127.0.0.1", 0))
@@ -85,7 +86,9 @@ class FakeOpenD:
         elif name == "KeepAlive":
             s.time = 1
         elif name == "Trd_GetAccList":
-            s.accList.add(trdEnv=0, accID=PAPER, trdMarketAuthList=[C.TrdMarket_US], accType=1, accStatus=0)
+            s.accList.add(trdEnv=0, accID=PAPER, trdMarketAuthList=[C.TrdMarket_US], accType=1, accStatus=0, simAccType=C.SimAccType_Stock)
+            if self.options:
+                s.accList.add(trdEnv=0, accID=PAPER_OPTIONS, trdMarketAuthList=[C.TrdMarket_US], accType=2, accStatus=0, simAccType=C.SimAccType_Option)
             s.accList.add(trdEnv=1, accID=REAL, trdMarketAuthList=[C.TrdMarket_HK, C.TrdMarket_US, C.TrdMarket_MY], accType=2, accStatus=0,
                           uniCardNum="1001000000004321", securityFirm=C.SecurityFirm_FutuMY)
         elif name == "Qot_GetSecuritySnapshot":
@@ -97,7 +100,16 @@ class FakeOpenD:
                 return self._error(rsp, "Unknown stock")
             for x in q.securityList:
                 price, before = self.quotes[x.code]
-                s.snapshotList.add().basic.MergeFrom(self.basic(x, price, before))
+                one = s.snapshotList.add()
+                one.basic.MergeFrom(self.basic(x, price, before))
+                if len(x.code) > 9:  # an option
+                    one.basic.bidPrice, one.basic.askPrice = price - 0.1, price + 0.1
+        elif name == "Qot_RequestHistoryKL":
+            if self.history_error or q.security.code not in self.history:
+                return self._error(rsp, self.history_error or "No right to get the quote")
+            s.security.CopyFrom(q.security)
+            for at, p in self.history[q.security.code]:
+                s.klList.add(time=at, isBlank=False, highPrice=p + 1, openPrice=p, lowPrice=p - 1, closePrice=p, lastClosePrice=p, volume=1000, turnover=1, turnoverRate=1, pe=1, changeRate=0, timestamp=0)
         elif name.startswith("Trd_"):
             if name == "Trd_SubAccPush":
                 return s.SetInParent()

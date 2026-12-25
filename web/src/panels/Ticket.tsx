@@ -22,9 +22,9 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
     filled.current = s.symbol;
   }, [s.symbol, s.pendingOrder]);
   if (!instrument || !last) return <p className="empty">Waiting for prices.</p>;
-  const live = s.moomoo?.accounts.find((a) => a.id === s.brokerId);
+  const live = s.moomoo?.accounts.find((a) => a.id === s.brokerId && a.shares);
   const picker = <Field label="Account"><Select wide label="Account" value={live ? `m${live.id}` : String(account?.id ?? "")} onChange={(v) => s.set(v.startsWith("m") ? { brokerId: v.slice(1) } : { brokerId: null, accountId: +v })}
-    options={[...s.accounts.map((a) => [String(a.id), `Simulation: ${a.name} (${a.currency})`] as const), ...(s.moomoo?.accounts ?? []).map((a) => [`m${a.id}`, a.label] as const)]} /></Field>;
+    options={[...s.accounts.map((a) => [String(a.id), `Simulation: ${a.name} (${a.currency})`] as const), ...(s.moomoo?.accounts ?? []).filter((a) => a.shares).map((a) => [`m${a.id}`, a.label] as const)]} /></Field>;
   if (live) return <LiveOrder account={live} picker={picker} instrument={instrument} last={last} draft={draft} up={up} />;
   if (!account) return <p className="empty">Create a simulation account first, under Accounts.</p>;
   const entry = draft.type === "market" ? last : draft.price ?? last, sign = draft.side === "buy" ? 1 : -1;

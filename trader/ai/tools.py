@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, paper, runs, strategies
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, options, paper, runs, strategies
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -234,6 +234,25 @@ class ProposeOrder(Strict):
     reason: str = Field(max_length=400, description="Why, and what would prove it wrong")
 
 
+class GetOptions(Strict):
+    """See calls and puts on a US share or fund for one expiry date, nearest to the share's price, with their cost, break-even price and estimates."""
+    symbol: str = Field(description="The share, e.g. AAPL")
+    expiry: str | None = Field(None, description="YYYY-MM-DD, one of the expiries this tool lists. Left out, about a month ahead")
+    kind: Literal["call", "put"] | None = None
+    strikes: int = Field(10, ge=1, le=40)
+
+
+class ProposeOption(Strict):
+    """Write an order to buy a call or put, or to sell one the user holds, in their Moomoo account. It is NOT sent: the user must approve it in the app first.
+    Only when they ask for a trade there."""
+    account_id: str = Field(description="One from get_moomoo_accounts whose `options` is true")
+    contract: str = Field(description="The contract's symbol from get_options, e.g. AAPL270108C00300000")
+    side: Literal["buy", "sell"]
+    contracts: int = Field(gt=0, description="One contract is 100 shares")
+    price: float = Field(gt=0, description="Limit price per share. The ask to buy now, the bid to sell now")
+    reason: str = Field(max_length=400, description="Why, and what would prove it wrong")
+
+
 class ListMoomooStrategies(Strict):
     """List the strategies that watch the user's Moomoo accounts, what they hold, how they did, and today's result against the daily loss limit."""
 
@@ -366,6 +385,15 @@ def propose_order(a: ProposeOrder, emit):
     return {"status": "waiting for the user's approval, not sent", **{k: t[k] for k in ("id", "symbol", "side", "type", "qty", "price", "stop_loss", "env")}}
 
 
+def propose_option(a: ProposeOption, emit):
+    symbol = market.clean_symbol(a.contract)
+    c = options.contract(symbol)
+    t = broker.create(a.account_id, symbol, a.side, "limit", a.contracts, a.price, reason=a.reason, source="ai")
+    emit({"type": "refresh", "what": "moomoo"})
+    return {"status": "waiting for the user's approval, not sent", "id": t["id"], "order": f"{a.side} {options.described(symbol, a.contracts)}", "price": t["price"], "env": t["env"],
+            "total": t["price"] * t["qty"] * t["multiplier"], "currency": t["currency"], "bid": c["bid"], "ask": c["ask"]}
+
+
 def start_moomoo_strategy(a: StartMoomooStrategy, emit):
     if any(x["id"] == a.account_id and x["real"] for x in broker.status()["accounts"]):
         raise TraderError("Only the user can start a strategy on a real account. They do that under Strategies, Run.")
@@ -446,6 +474,8 @@ TOOLS = {
     "start_moomoo_strategy": (StartMoomooStrategy, start_moomoo_strategy),
     "stop_moomoo_strategy": (StopMoomooStrategy, stop_moomoo_strategy),
     "propose_moomoo_order": (ProposeOrder, propose_order),
+    "get_options": (GetOptions, lambda a, e: options.brief(a.symbol, a.expiry, a.kind, a.strikes)),
+    "propose_option_order": (ProposeOption, propose_option),
     "get_company": (GetCompany, lambda a, e: company.summary(a.symbol)),
     "list_ideas": (ListIdeas, lambda a, e: ideas.listing()),
     "get_market_brief": (GetMarketBrief, lambda a, e: brain.brief()),

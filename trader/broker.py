@@ -11,9 +11,12 @@ import math
 import re
 import socket
 import threading
+import time
 from contextlib import contextmanager
 
-from . import db, market
+import pandas as pd
+
+from . import db, market, options
 from .errors import TraderError
 
 log = logging.getLogger("trader.broker")
@@ -31,7 +34,7 @@ WORDS = {"UNSUBMITTED": "Waiting", "WAITING_SUBMIT": "Waiting", "SUBMITTING": "S
 # ---- Settings ----
 
 def config() -> dict:
-    return {"on": False, "port": 11111, "real": False, "largest": 2000.0, "day_loss": 1000.0, **(db.get_setting("moomoo") or {})}
+    return {"on": False, "port": 11111, "real": False, "real_options": False, "largest": 2000.0, "day_loss": 1000.0, **(db.get_setting("moomoo") or {})}
 
 
 def configure(**change) -> dict:
@@ -46,6 +49,8 @@ def configure(**change) -> dict:
         from . import runs
         runs.clear_limit()
     db.set_setting("moomoo", c)
+    _refused.clear()  # the account may include more now
+    _history.clear()
     if not c["on"] or "port" in change:
         _link.close()
     return c
@@ -56,6 +61,8 @@ def configure(**change) -> dict:
 def code_for(symbol: str) -> str:
     """AAPL -> US.AAPL, 0700.HK -> HK.00700, 1155.KL -> MY.1155"""
     symbol = market.clean_symbol(symbol)
+    if options.parse(symbol):
+        return options.code_for(symbol)
     for suffix, place in SUFFIX.items():
         if symbol.endswith(suffix):
             base = symbol.removesuffix(suffix)
@@ -68,7 +75,7 @@ def code_for(symbol: str) -> str:
 def symbol_for(code: str) -> str:
     place, _, base = code.partition(".")
     if place == "US":
-        return base.replace(".", "-")
+        return options.symbol_for(base) or base.replace(".", "-")
     if place == "HK" and base.isdigit():
         return f"{int(base):04d}.HK"
     return base + {v: k for k, v in SUFFIX.items()}.get(place, "")
@@ -146,7 +153,7 @@ class Unclear(TraderError):
 
 
 def _ask(kind: str, method: str, *args, **kwargs):
-    ret, data = getattr(_link.get(kind), method)(*args, **kwargs)
+    ret, data, *_ = getattr(_link.get(kind), method)(*args, **kwargs)
     if ret == 0:
         return data.to_dict("records") if hasattr(data, "to_dict") else data
     text = re.sub(r"\s+", " ", str(data)).strip()[:300]
@@ -173,9 +180,13 @@ def accounts() -> list[dict]:
         places = [m for m in a["trdmarket_auth"] if m in MARKETS]
         if not places or a["acc_status"] not in ("ACTIVE", "N/A") or a["acc_role"] == "IPO":
             continue
+        kind = str(a.get("sim_acc_type", ""))  # Moomoo has separate paper accounts for shares and for options
+        if a["trd_env"] != "REAL" and kind == "OPTION" and "US" not in places:
+            continue
         real, number = a["trd_env"] == "REAL", next((str(a[k]) for k in ("uni_card_num", "card_num") if str(a[k]) not in ("", "N/A")), str(a["acc_id"]))
         out.append({"id": str(int(a["acc_id"])), "real": real, "markets": places,
-                    "label": f"Real account ending {number[-4:]}" if real else f"Moomoo paper, {'/'.join(places)}",
+                    "shares": real or kind != "OPTION", "options": "US" in places and (real or kind in ("OPTION", "STOCK_AND_OPTION")),
+                    "label": f"Real account ending {number[-4:]}" if real else f"Moomoo paper{' options' if kind == 'OPTION' else ''}, {'/'.join(places)}",
                     "currency": HOME.get(a["security_firm"], "USD") if real else MARKETS[places[0]]})
     return sorted(out, key=lambda a: a["real"])
 
@@ -276,8 +287,68 @@ def lot_size(symbol: str, info) -> float:
     return lot
 
 
+# ---- Price history ----
+
+HOURS = {"US": ("America/New_York", "09:30", "16:00"), "HK": ("Asia/Hong_Kong", "09:30", "16:00"), "MY": ("Asia/Kuala_Lumpur", "09:00", "17:00"), "SG": ("Asia/Singapore", "09:00", "17:00")}
+BARS = {"15m": ("K_15M", 60), "30m": ("K_30M", 100), "1h": ("K_60M", 240), "1d": ("K_DAY", 2200), "1wk": ("K_WEEK", 3600)}  # and how many days back
+_history: dict[tuple, tuple[float, pd.DataFrame]] = {}
+_refused: dict[str, float] = {}
+
+
+def history(symbol: str, interval: str) -> pd.DataFrame | None:
+    """Moomoo's own bars, in the same form as `market.candles`. Nothing when the user's account doesn't include them, so another source can be used.
+    A lost connection is an error instead, because a strategy shouldn't change its source for a moment."""
+    if interval not in BARS or time.time() < _refused.get(symbol, 0):
+        return None
+    hit = _history.get((symbol, interval))
+    if hit and time.time() - hit[0] < (45 if market.INTERVALS[interval] < 86400 else 120):
+        return hit[1]
+    code, (kind, back) = code_for(symbol), BARS[interval]
+    today = pd.Timestamp(db.now(), unit="s", tz="UTC").tz_convert(HOURS[code.split(".")[0]][0])
+    try:
+        rows = _ask("quote", "request_history_kline", code, start=f"{today - pd.Timedelta(days=back):%Y-%m-%d}", end=f"{today:%Y-%m-%d}", ktype=kind, autype="qfq", max_count=None)
+    except Unclear:
+        raise
+    except TraderError as e:
+        if not str(e).startswith("Moomoo: ") or re.search(r"frequen|too many", str(e), re.I):
+            raise
+        log.info("No price history from Moomoo for %s: %s", symbol, e)
+        _refused[symbol] = time.time() + 3600
+        return None
+    frame = _frame(rows, interval, code.split(".")[0])
+    if frame.empty:
+        _refused[symbol] = time.time() + 3600
+        return None
+    if len(_history) > 100:
+        _history.clear()
+    _history[symbol, interval] = (time.time(), frame)
+    return frame
+
+
+def _frame(rows: list[dict], interval: str, place: str) -> pd.DataFrame:
+    zone, opens, closes = HOURS[place]
+    frame = pd.DataFrame(rows, columns=["time_key", *market.COLUMNS])
+    index = pd.DatetimeIndex(pd.to_datetime(frame.pop("time_key")))
+    if interval == "1wk":
+        index = index.normalize() - pd.to_timedelta(index.day_of_week, unit="D")  # Yahoo names a week by its Monday
+    elif interval == "1d":
+        index = index.normalize()
+    elif len(index):
+        clock = index.strftime("%H:%M")
+        if not ((clock == opens).any() and not (clock >= closes).any()):  # bars carry the time they end, and ours the time they start
+            starts = index - pd.Timedelta(seconds=market.INTERVALS[interval])
+            before = index.to_series().shift().to_numpy()
+            index = pd.DatetimeIndex([max(s, b) if pd.notna(b) and b.date() == s.date() else s for s, b in zip(starts, pd.DatetimeIndex(before))])  # the last bar of a day can be short
+    frame.index = index.tz_localize(zone)
+    frame = frame.apply(pd.to_numeric, errors="coerce").dropna(subset=["open", "high", "low", "close"]).astype(float)
+    frame = frame[(frame["close"] > 0) & ~frame.index.duplicated(keep="last")]
+    return frame.sort_index()
+
+
 def quote(symbol: str) -> dict:
     """Moomoo's live price if the user's plan includes it for programs, otherwise the free one."""
+    if options.parse(symbol):
+        return options.quote(symbol)
     try:
         snap = snapshot([code_for(symbol)])[0]
         if number(snap["last_price"]):
@@ -311,10 +382,19 @@ def in_ringgit(value: float, currency: str) -> float:
 def _check(t: dict, a: dict) -> None:
     """Rules an order must pass both when it is written and again when it is approved."""
     c, place = config(), t["code"].split(".")[0]
+    option = options.parse(t["symbol"])
+    if option and not a["options"]:
+        raise TraderError(f"{a['label']} can't trade options. " + ("Choose an account that can trade in the US." if a["real"] else "Moomoo has a separate paper account for options."))
+    if not option and not a["shares"]:
+        raise TraderError(f"{a['label']} is for options only. Choose another account for shares.")
+    if option and options.expired(t["symbol"]):
+        raise TraderError(f"{options.label(t['symbol'])} has expired.")
     if place not in a["markets"]:
         raise TraderError(f"{a['label']} can't trade {t['symbol']}." + ("" if a["real"] else " Moomoo's paper accounts cover US and Hong Kong shares."))
     if a["real"] and not c["real"]:
         raise TraderError("Real-money orders are switched off. You can allow them in Settings, under Moomoo.")
+    if a["real"] and option and t["side"] == "buy" and not c["real_options"]:
+        raise TraderError("Buying options with real money is switched off. You can allow it in Settings, under Moomoo.")
     if t["side"] == "sell":
         _covered(t, a)
         return
@@ -322,7 +402,7 @@ def _check(t: dict, a: dict) -> None:
     if runs.limit_hit(t["env"]):
         raise TraderError("Your strategies reached today's loss limit, so Trader won't buy in this kind of account until tomorrow. You can raise the limit in Settings.")
     if a["real"]:
-        cost = in_ringgit(t["qty"] * t["price"], t["currency"])
+        cost = in_ringgit(t["qty"] * t["price"] * t["multiplier"], t["currency"])
         if cost > c["largest"]:
             raise TraderError(f"This order is about RM{cost:,.0f}, above your limit of RM{c['largest']:,.0f} per order. You can change the limit in Settings.")
 
@@ -332,9 +412,9 @@ def _covered(t: dict, a: dict) -> None:
     held = sum(p["qty"] for p in positions(a) if p["code"] == t["code"] and p["side"] != "SHORT")
     promised = sum(o["qty"] - o["filled"] for o in _orders(a) if o["open"] and o["side"] == "sell" and o["code"] == t["code"])
     if t["qty"] > held:
-        raise TraderError(f"You hold {held:g} {t['symbol']} in this account, so you can't sell {t['qty']:g}.")
+        raise TraderError(f"You hold {options.described(t['symbol'], held)} in this account, so you can't sell {t['qty']:g}.")
     if t["qty"] + promised > held:  # otherwise a leftover stop loss could sell shares you no longer have
-        raise TraderError(f"Open sell orders already cover {promised:g} of your {held:g} {t['symbol']}. Cancel them first.")
+        raise TraderError(f"Open sell orders already cover {promised:g} of your {options.described(t['symbol'], held)}. Cancel them first.")
 
 
 def create(account_id: str, symbol: str, side: str, type: str, qty: float, price: float | None = None, stop_loss: float | None = None,
@@ -345,14 +425,25 @@ def create(account_id: str, symbol: str, side: str, type: str, qty: float, price
     if side not in ("buy", "sell") or type not in ("market", "limit"):
         raise TraderError("Moomoo orders here are market or limit, to buy or sell.")
     if not math.isfinite(qty) or qty <= 0 or qty != int(qty):
-        raise TraderError("The quantity must be a whole number of shares.")
+        raise TraderError(f"The quantity must be a whole number of {'contracts' if options.parse(symbol) else 'shares'}.")
     if any(v is not None and not (math.isfinite(v) and v > 0) for v in (price, stop_loss)):
         raise TraderError("Prices must be more than zero.")
     if type == "limit" and price is None:
         raise TraderError("A limit order needs a price.")
-    info = market.candles(symbol, "1d")[1]
-    if qty % info.lot:
-        raise TraderError(f"{symbol} trades in lots of {info.lot:g}.")
+    option = options.parse(symbol)
+    if option:
+        if type != "limit":
+            raise TraderError("Options here take limit orders only, because the gap between buying and selling prices can be wide.")
+        if stop_loss is not None:
+            raise TraderError("Options here don't take a stop loss. The most you can lose is what you pay.")
+        if round(price, 2) != price:
+            raise TraderError("Option prices have at most two decimals.")
+        name = options.label(symbol)
+    else:
+        info = market.candles(symbol, "1d")[1]
+        name = info.name
+        if qty % info.lot:
+            raise TraderError(f"{symbol} trades in lots of {info.lot:g}.")
     q = quote(symbol)
     at = price if type == "limit" else q["price"]
     if stop_loss is not None:
@@ -362,7 +453,7 @@ def create(account_id: str, symbol: str, side: str, type: str, qty: float, price
             raise TraderError("Moomoo's paper accounts don't take stop orders. Leave the stop loss empty.")
         if stop_loss >= at:
             raise TraderError(f"The stop loss must be below the buying price of {at:g}.")
-    t = {"account": a["id"], "env": "real" if a["real"] else "paper", "label": a["label"], "symbol": symbol, "code": code, "name": info.name,
+    t = {"account": a["id"], "env": "real" if a["real"] else "paper", "label": a["label"], "symbol": symbol, "code": code, "name": name, "multiplier": options.SIZE if option else 1,
          "currency": MARKETS[code.split(".")[0]], "side": side, "type": type, "qty": float(qty), "price": at,
          "price_source": "Your limit" if type == "limit" else q["source"], "stop_loss": stop_loss, "reason": reason, "source": source,
          "created": db.now(), "stop_state": "waiting" if stop_loss else None, **(run or {})}
@@ -505,8 +596,8 @@ def follow(t: dict, tell: bool = False) -> None:
         if t["run_id"]:
             from . import runs
             runs.sent(t)
-            if tell and t["status"] != began and t["status"] in ("filled", "failed", "cancelled"):
-                _tell(t)
+        if (t["run_id"] or options.parse(t["symbol"])) and tell and t["status"] != began and t["status"] in ("filled", "failed", "cancelled"):
+            _tell(t)
     if t["status"] == "filled" and t["stop_state"] == "waiting":
         place_stop(t, a or _account(t["account"]))
     elif t["stop_state"] in ("unclear", "sending"):
@@ -532,7 +623,7 @@ def follow(t: dict, tell: bool = False) -> None:
 
 def _tell(t: dict) -> None:
     from . import alerts
-    what = f"{t['filled'] or t['qty']:g} {t['symbol']}"
+    what = options.described(t["symbol"], t["filled"] or t["qty"])
     if t["status"] == "filled":
         alerts.tell(f"{'Bought' if t['side'] == 'buy' else 'Sold'} {what}", f"At {t['fill_price'] or t['price']:,.6g}. {t['label']}.", "order", t["symbol"])
     else:

@@ -12,7 +12,7 @@ export function RunDialog({ strategy, onClose }: { strategy: Strategy; onClose: 
   const s = useApp(), m = s.moomoo, [where, setWhere] = useState<"sim" | "moomoo">("sim"), [busy, setBusy] = useState(false);
   const [account, setAccount] = useState(String(s.accountId ?? "")), [interval, setInterval] = useState(s.interval);
   const [broker, setBroker] = useState<string>(), [budget, setBudget] = useState<number | null>(1000), [sure, setSure] = useState(false);
-  const live = where === "moomoo", chosen = m?.accounts.find((a) => a.id === broker) ?? m?.accounts[0], bars = live && !SLOW.some(([k]) => k === interval) ? "15m" : interval, currency = currencyOf(s.symbol);
+  const live = where === "moomoo", able = m?.accounts.filter((a) => a.shares) ?? [], chosen = able.find((a) => a.id === broker) ?? able[0], bars = live && !SLOW.some(([k]) => k === interval) ? "15m" : interval, currency = currencyOf(s.symbol);
   const start = async () => {
     setBusy(true);
     const r = await attempt(() => (live ? api("moomoo/strategies", "POST", { strategy_id: strategy.id, account_id: chosen!.id, symbol: s.symbol, interval: bars, budget }) : api("automations", "POST", { strategy_id: strategy.id, account_id: +account, symbol: s.symbol, interval })), "Strategy started");
@@ -28,7 +28,7 @@ export function RunDialog({ strategy, onClose }: { strategy: Strategy; onClose: 
       <Field label="Account"><Select wide label="Account" value={account} onChange={setAccount} options={s.accounts.map((a) => [String(a.id), `${a.name} (${a.currency})`])} /></Field></>
       : !m?.connected || !chosen ? <Note><div className="row wrap">{m?.on ? m.message ?? "This login has no accounts for shares." : "Connect Moomoo first."}<Button small onClick={() => { s.set({ view: "settings" }); onClose(); }}>Open Settings</Button></div></Note>
         : <><p>When a bar closes with a signal, Trader writes an order and notifies you. Nothing is bought or sold until you approve it.</p>
-          <Field label="Account"><Select wide label="Moomoo account" value={chosen.id} onChange={(v) => { setBroker(v); setSure(false); }} options={m.accounts.map((a) => [a.id, a.real ? `${a.label}, real money` : a.label])} /></Field>
+          <Field label="Account"><Select wide label="Moomoo account" value={chosen.id} onChange={(v) => { setBroker(v); setSure(false); }} options={able.map((a) => [a.id, a.real ? `${a.label}, real money` : a.label])} /></Field>
           <Field label="Money it may use" info="The size you set in the strategy is taken from this amount, not from your whole account. It buys again only after it has sold."><NumberInput label="Money it may use" value={budget} min={1} unit={currency} onChange={setBudget} /></Field></>}
     <Field label="Bar size" hint={live ? "At least 15 minutes, so you have time to approve." : undefined}><Segmented small label="Bar size" value={bars} onChange={setInterval} options={live ? SLOW : INTERVALS} /></Field>
     {live && chosen && (!strategy.spec.stop ? <Note>This strategy has no stop loss. A falling price only leads to a sell order when its exit rule comes true.</Note>
@@ -57,9 +57,10 @@ export function Runs({ rows, reload }: { rows: Run[]; reload: () => void }) {
     { key: "account", title: "Account", cell: (r) => <span className={`money ${r.env === "real" ? "real" : ""}`}>{r.env === "real" ? "Real money" : "Paper"}</span> },
     { key: "budget", title: "May use", num: true, cell: (r) => money(r.budget, r.currency, 0) }, { key: "held", title: "Holds", num: true, cell: (r) => (r.held ? qty(r.held) : "") },
     { key: "result", title: "Result", num: true, sort: (r) => r.result ?? 0, cell: (r) => (r.result === null ? "" : <span className={tone(r.result)}>{signedMoney(r.result, r.currency)}</span>) },
+    { key: "prices", title: "Signals from", cell: (r) => <span className="muted">{r.prices ?? ""}</span> },
     { key: "message", title: "Latest", cell: (r) => r.message },
     { key: "act", title: "", cell: (r) => <span className="row">{r.waiting && <Button small kind="primary" onClick={() => s.set({ reviewing: r.waiting!.id })}>Review</Button>}{r.active ? <Button small onClick={() => (r.held ? setAsk(r) : stop(r))}>Stop</Button> : !r.waiting && <span className="chip">Stopped</span>}</span> }]} />
-    <p className="foot muted">Results are before fees. <Info about="these strategies">Each strategy keeps count of the shares it bought and only sells those. Signals are checked when a bar closes, while Trader is running.</Info></p>
+    <p className="foot muted">Results are before fees. <Info about="these strategies">Each strategy keeps count of the shares it bought and only sells those. Signals are checked when a bar closes, while Trader is running. They use Moomoo's prices when your account includes them for programs, and Yahoo's otherwise.</Info></p>
     {ask && <Confirm title={`Stop ${ask.name}?`} text={`It holds ${qty(ask.held)} ${ask.symbol}. They stay in your account${ask.env === "real" ? ", with the stop loss that's at Moomoo" : ". Trader keeps watching their stop loss, if there is one"}, but its exit rule and take profit no longer work.`} action="Stop strategy" onClose={() => setAsk(null)} onYes={() => stop(ask)} />}</>;
 }
 
