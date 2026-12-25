@@ -46,8 +46,13 @@ export interface Alert { id: number; symbol: string | null; name: string; spec: 
 export interface AlertEvent { id: number; alert_id: number | null; kind: string; symbol: string | null; title: string; text: string; url: string | null; created: number; ticket_id: number | null }
 export interface AiProvider { id: string; label: string; stored_in: string | null; model: string | null }
 export interface Level { price: number; label: string }
-export interface TrendLine { t1: number; p1: number; t2: number; p2: number }
-export interface Drawings { levels: Level[]; trends: TrendLine[] }
+export type ShapeKind = "level" | "trend" | "ray" | "channel" | "box" | "fib" | "vertical" | "text" | "measure";
+export interface ShapePoint { t: number; p: number }
+export interface Shape { id: string; kind: ShapeKind; points: ShapePoint[]; color?: number; text?: string }
+/** One of the charts on the chart page. */
+export interface Cell { symbol: string; interval: string; studies: Study[] }
+export type Grid = "1" | "2" | "2r" | "3" | "4";
+export interface Layout { name: string; grid: Grid; cells: Cell[]; active: number; linked: boolean; watchOpen: boolean; sideOpen: boolean; bottomOpen: boolean }
 export interface Story { id: number; source: string; publisher: string; kind: string; title: string; url: string; summary: string; published: number; symbols: string[] }
 export interface Source { id: string; name: string; kind: string; url: string; custom: boolean; on: boolean; error: string | null }
 export interface Odds { id: string; title: string; topic: string; url: string; volume_day: number; volume: number; ends: string; outcomes: { name: string; chance: number; change: number }[]; more: number; biggest_move: number }

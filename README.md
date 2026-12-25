@@ -38,7 +38,9 @@ works without a key.
 
 ## What it does
 
-- **Charts** with indicators, drawing tools, and stop loss and take profit lines you can drag.
+- **Charts** with indicators, and stop loss and take profit lines you can drag. Show up to four at once, each with its own symbol
+  and time frame, and save the arrangement as a layout. Draw price levels, trend lines, rays, channels, boxes, Fibonacci
+  retracements, vertical lines and text, or measure a move. Click a drawing to move it, colour it or delete it.
 - **Live prices** on the chart, the watchlist and company pages, for US shares, indices, currencies and coins. They come from Moomoo when your
   account includes them, and from Yahoo otherwise. Simulated market orders fill at them.
 - **Alerts** for a price, a big move in a day, a chart rule such as RSI below 30, news about a company, or major news. They show up as
@@ -148,10 +150,6 @@ Trader works without it.
 
 The key goes in your computer's keychain and is only sent to GitHub. Trader checks for new data every hour while it's open. If GitHub can't
 be reached or the key expires, the last copy keeps working.
-
-## Not built yet
-
-- More drawing tools, several charts side by side and saved layouts
 
 ## Good to know
 
