@@ -1,7 +1,7 @@
 """Runs saved strategies on Moomoo accounts. A strategy only ever writes orders: the user approves each one, buys and sells.
 
 A run keeps its own record of the shares it bought (the `fills` table), so it never sells shares the user bought themselves.
-In a real account its stop loss sits at Moomoo. Moomoo's paper accounts don't take stop orders, so there the app watches the
+In a real account its stop loss sits at Moomoo. Moomoo's Paper Trading accounts don't take stop orders, so there the app watches the
 price and writes a sell order. Either way the stop loss outlives the run: stopping a strategy doesn't leave shares unprotected.
 """
 import logging
@@ -48,7 +48,7 @@ def start(strategy_id: int, account_id: str, symbol: str, interval: str, budget:
     symbol, place = broker.symbol_for(code), code.split(".")[0]
     env, currency = "real" if a["real"] else "paper", broker.MARKETS[place]
     if place not in a["markets"]:
-        raise TraderError(f"{a['label']} can't trade {symbol}." + ("" if a["real"] else " Moomoo's paper accounts cover US and Hong Kong shares."))
+        raise TraderError(f"{a['label']} can't trade {symbol}." + ("" if a["real"] else " Moomoo's Paper Trading accounts cover US and Hong Kong shares."))
     if limit_hit(env):
         raise TraderError("Today's loss limit was reached. Strategies can start again tomorrow, or after you raise the limit in Settings.")
     if a["real"]:
@@ -210,7 +210,7 @@ def _check_limit() -> None:
             db.set_setting(f"loss_hit_{env}", today())
             n = stop(env=env, message="Stopped by the daily loss limit")
             db.run("UPDATE tickets SET status='dismissed', message='Daily loss limit reached' WHERE env=? AND side='buy' AND status='waiting'", (env,))
-            alerts.tell("Daily loss limit reached", f"Strategies in your {'real-money' if env == 'real' else 'paper'} account lost about RM{lost:,.0f} today, so Trader stopped {'it' if n == 1 else f'all {n}'}. "
+            alerts.tell("Daily loss limit reached", f"Strategies in your {'real-money' if env == 'real' else 'Paper Trading'} account lost about RM{lost:,.0f} today, so Trader stopped {'it' if n == 1 else f'all {n}'}. "
                         "It won't buy there again until tomorrow. Shares they hold stay, with their stop loss.", "order")
 
 

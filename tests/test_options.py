@@ -107,8 +107,8 @@ def test_moomoo_prices_when_the_plan_has_them(opend):
 
 def test_accounts_know_what_they_can_trade(opend):
     assert [(a["id"], a["shares"], a["options"]) for a in broker.accounts()] == [(PAPER, True, False), (OPTIONS, False, True), (REAL, True, True)]
-    assert broker.accounts()[1]["label"] == "Moomoo paper options, US"
-    with pytest.raises(TraderError, match="separate paper account"):
+    assert broker.accounts()[1]["label"] == "Moomoo Paper Trading options, US"
+    with pytest.raises(TraderError, match="separate Paper Trading account"):
         buy(PAPER)
     with pytest.raises(TraderError, match="shares, not options"):
         rule = {"left": {"kind": "price", "field": "close"}, "op": "above", "right": {"kind": "number", "value": 1}}
@@ -174,7 +174,7 @@ def test_reminder_before_the_last_day(opend, yahoo):
     for _ in range(3):
         options._next_look = 0
         options.tick()
-    told = db.rows("SELECT * FROM alert_events WHERE text LIKE '%paper options%'")  # the stand-in shows the same holdings in each account
+    told = db.rows("SELECT * FROM alert_events WHERE text LIKE '%Paper Trading options%'")  # the stand-in shows the same holdings in each account
     assert len(told) == 1 and told[0]["title"] == "AAPL 300 call, 15 Jan 2027 ends tomorrow" and "buying 100 shares at 300" in told[0]["text"]
     yahoo.now += 86400
     options._next_look = 0

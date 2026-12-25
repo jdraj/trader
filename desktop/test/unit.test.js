@@ -93,8 +93,8 @@ test("alerts become notifications once, unless Trader is already in front of you
 
 test("an order is approved or dismissed from its notification", async () => {
   const asked = [], reply = (status, body) => async (url, options) => { asked.push([url, options.method, options.headers.Origin]); return { ok: status === 200, json: async () => body }; };
-  const bought = { status: "filled", side: "buy", qty: 9, filled: 9, symbol: "AAPL", fill_price: 110.5, label: "Moomoo paper, US" };
-  assert.deepEqual(await answerOrder("http://127.0.0.1:1", 5, true, reply(200, bought)), { title: "Bought 9 AAPL", text: "At 110.5. Moomoo paper, US.", review: false });
+  const bought = { status: "filled", side: "buy", qty: 9, filled: 9, symbol: "AAPL", fill_price: 110.5, label: "Moomoo Paper Trading, US" };
+  assert.deepEqual(await answerOrder("http://127.0.0.1:1", 5, true, reply(200, bought)), { title: "Bought 9 AAPL", text: "At 110.5. Moomoo Paper Trading, US.", review: false });
   assert.equal(await answerOrder("http://127.0.0.1:1", 5, false, reply(200, {})), null);
   assert.deepEqual(asked, [["http://127.0.0.1:1/api/moomoo/tickets/5/approve", "POST", "http://127.0.0.1:1"], ["http://127.0.0.1:1/api/moomoo/tickets/5/dismiss", "POST", "http://127.0.0.1:1"]]);
   assert.deepEqual(await answerOrder("x", 5, true, reply(400, { error: "The price moved" })), { title: "Not sent", text: "The price moved", review: true });

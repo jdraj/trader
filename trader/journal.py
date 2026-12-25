@@ -1,7 +1,7 @@
 """The trading journal: turns filled orders into finished trades, and shows which setups, markets and times make or lose money.
 
 Moomoo's orders come from OpenD or from a file the user exported, and are kept in `journal_orders`. Simulated ones are read from the
-simulation accounts. Real money, Moomoo's paper accounts and simulation are never added together.
+simulation accounts. Real money, Moomoo's Paper Trading accounts and simulation are never added together.
 
 A trade runs from the first order that opens a position to the one that closes it, so buying or selling in parts is still one trade.
 """
@@ -23,7 +23,7 @@ from . import broker, db, market, measures, options
 from .errors import TraderError
 
 log = logging.getLogger("trader.journal")
-WHERE = {"real": "Real money", "paper": "Moomoo paper", "sim": "Simulation"}
+WHERE = {"real": "Real money", "paper": "Moomoo Paper Trading", "sim": "Simulation"}
 HOME = ZoneInfo("Asia/Kuala_Lumpur")
 FEW = 10  # below this many trades, a group says more about luck than about the user
 DAY = 86400
@@ -261,7 +261,7 @@ def _reader(texts: list[str]):
 def import_file(text: str, env: str) -> dict:
     """Reads the order history that Moomoo's desktop app exports. Rows without a side belong to the order above them, which filled in parts."""
     if env not in ("real", "paper"):
-        raise TraderError("Say whether these are real or paper trades.")
+        raise TraderError("Say whether these are real or Paper Trading trades.")
     text = text.lstrip("\ufeff").replace("\x00", "")
     cols, fee_cols, rows = _table(text)
 

@@ -261,7 +261,7 @@ class ListNotes(Strict):
 
 
 class GetMoomoo(Strict):
-    """See the user's Moomoo accounts, real and paper, with balances, positions and orders. Only when they ask about them or want a trade there."""
+    """See the user's Moomoo accounts, real and Paper Trading, with balances, positions and orders. Only when they ask about them or want a trade there."""
 
 
 class ProposeOrder(Strict):
@@ -298,7 +298,7 @@ class ProposeOption(Strict):
 class GetJournal(Strict):
     """See how the user's own finished trades did, in total and by setup, market, time of day, weekday, holding time and symbol. Only when they ask about
     their own trading. Say so when a group has too few trades to judge."""
-    kind: Literal["real", "paper", "sim"] | None = Field(None, description="Real money, Moomoo paper or simulation. Leave out for the one that has trades")
+    kind: Literal["real", "paper", "sim"] | None = Field(None, description="Real money, Moomoo Paper Trading or simulation. Leave out for the one that has trades")
     days: int | None = Field(None, ge=1, le=3650, description="Only trades finished in this many days. Leave out for all")
 
 
@@ -317,7 +317,7 @@ class StartMoomooStrategy(Strict):
     """Let a saved strategy watch a symbol for the user's Moomoo PAPER account. When its signal comes it writes an order, which the user must approve.
     Only when the user asks for it. For a real account the user starts it themselves, under Strategies, Run."""
     strategy_id: int
-    account_id: str = Field(description="A paper account from get_moomoo_accounts")
+    account_id: str = Field(description="A Paper Trading account from get_moomoo_accounts")
     symbol: str
     interval: Literal["15m", "30m", "1h", "1d", "1wk"] = "1d"
     budget: float = Field(gt=0, description="Money it may use, in the symbol's currency")

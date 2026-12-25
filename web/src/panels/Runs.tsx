@@ -32,8 +32,8 @@ export function RunDialog({ strategy, onClose }: { strategy: Strategy; onClose: 
           <Field label="Money it may use" info="The size you set in the strategy is taken from this amount, not from your whole account. It buys again only after it has sold."><NumberInput label="Money it may use" value={budget} min={1} unit={currency} onChange={setBudget} /></Field></>}
     <Field label="Bar size" hint={live ? "At least 15 minutes, so you have time to approve." : undefined}><Segmented small label="Bar size" value={bars} onChange={setInterval} options={live ? SLOW : INTERVALS} /></Field>
     {live && chosen && (!strategy.spec.stop ? <Note>This strategy has no stop loss. A falling price only leads to a sell order when its exit rule comes true.</Note>
-      : <p className="muted">{chosen.real ? "After a buy fills, Trader places the stop loss at Moomoo, where it works without you." : "Moomoo's paper accounts don't take stop orders. Trader watches the price and writes a sell order for you to approve."}</p>)}
-    {sure && <div role="alert"><Note kind="bad">Orders you approve for this strategy spend real money. Run it on a paper account first if you haven't.</Note></div>}
+      : <p className="muted">{chosen.real ? "After a buy fills, Trader places the stop loss at Moomoo, where it works without you." : "Moomoo's Paper Trading accounts don't take stop orders. Trader watches the price and writes a sell order for you to approve."}</p>)}
+    {sure && <div role="alert"><Note kind="bad">Orders you approve for this strategy spend real money. Run it on a Paper Trading account first if you haven't.</Note></div>}
   </Modal>;
 }
 
@@ -43,7 +43,7 @@ export function Today({ list }: { list: RunList }) {
   if (!kinds.length) return null;
   return <section className="panel pad loss-limit" aria-label="Strategies today">{kinds.map((k) => {
     const d = list.today[k], lost = Math.max(0, -(d.result ?? 0)), share = Math.min(100, (100 * lost) / limit);
-    return <div key={k}><div className="row between"><b>Strategies today, {k === "real" ? "real money" : "paper"}</b><span className={tone(d.result)}>{d.result === null ? "Not available" : signedMoney(d.result, "MYR")}</span></div>
+    return <div key={k}><div className="row between"><b>Strategies today, {k === "real" ? "real money" : "Paper Trading"}</b><span className={tone(d.result)}>{d.result === null ? "Not available" : signedMoney(d.result, "MYR")}</span></div>
       <div className="meter" role="meter" aria-label="Share of the daily loss limit used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share)}><i className={d.hit || share >= 75 ? "high" : ""} style={{ width: `${d.hit ? 100 : share}%` }} /></div>
       <small className="muted">{d.hit ? `The limit of ${money(limit, "MYR", 0)} was reached. No more buys until 8 am Malaysian time.` : `${percent(share, 0)} of the ${money(limit, "MYR", 0)} daily loss limit used.`}</small></div>;
   })}</section>;
@@ -54,7 +54,7 @@ export function Runs({ rows, reload }: { rows: Run[]; reload: () => void }) {
   const stop = (r: Run) => attempt(async () => { await api(`moomoo/strategies/${r.id}`, "DELETE"); reload(); s.loadMoomoo().catch(() => {}); }, "Strategy stopped");
   return <><Table label="Strategies on Moomoo" rows={rows} id={(r) => r.id} empty="Open a strategy, choose Run it, then Moomoo. It writes orders for you to approve." columns={[
     { key: "name", title: "Strategy", cell: (r) => r.name, sort: (r) => r.name }, { key: "symbol", title: "Symbol", cell: (r) => <><button type="button" className="link" onClick={() => s.set({ symbol: r.symbol, view: "chart" })}>{r.symbol}</button> <small className="muted">{INTERVALS.find(([k]) => k === r.interval)?.[1]}</small></> },
-    { key: "account", title: "Account", cell: (r) => <span className={`money ${r.env === "real" ? "real" : ""}`}>{r.env === "real" ? "Real money" : "Paper"}</span> },
+    { key: "account", title: "Account", cell: (r) => <span className={`money ${r.env === "real" ? "real" : ""}`}>{r.env === "real" ? "Real money" : "Paper Trading"}</span> },
     { key: "budget", title: "May use", num: true, cell: (r) => money(r.budget, r.currency, 0) }, { key: "held", title: "Holds", num: true, cell: (r) => (r.held ? qty(r.held) : "") },
     { key: "result", title: "Result", num: true, sort: (r) => r.result ?? 0, cell: (r) => (r.result === null ? "" : <span className={tone(r.result)}>{signedMoney(r.result, r.currency)}</span>) },
     { key: "prices", title: "Signals from", cell: (r) => <span className="muted">{r.prices ?? ""}</span> },

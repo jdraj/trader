@@ -127,6 +127,8 @@ def connect():
                 for name, kind in columns.items():
                     if name not in have:
                         conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            for table in ("tickets", "runs"):  # the name versions up to 1.0.34 gave Moomoo's Paper Trading
+                conn.execute(f"UPDATE {table} SET label=replace(label,'Moomoo paper','Moomoo Paper Trading') WHERE label LIKE 'Moomoo paper%'")
             _ready.add(path)
         yield conn
         conn.commit()

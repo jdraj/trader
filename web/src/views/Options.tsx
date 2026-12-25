@@ -62,15 +62,15 @@ function Order({ c, o, side, setSide }: { c: OptionChain; o: OptionSide; side: "
         <div><dt>Lost each day it stands still <Info about="the loss each day">Also called theta. An option loses value as its end comes closer, and faster towards the end.</Info></dt><dd>{o.theta === null ? "Not known" : `About ${money(Math.abs(o.theta) * n * c.size, c.currency)}`}</dd></div></dl></>
       : <p className="option-lead">You get about <b>{money(total, c.currency)}</b> before fees. You hold {contracts(held)} in this account.</p>}
     {spread !== null && spread > 0.1 && <p className="hint">The buying price is {percent(spread * 100, 0)} above the selling price, so you'd lose that much by selling right away.</p>}
-    {!m?.on || !m.connected ? <Note><div className="row wrap">{m?.on ? m.message : "Connect Moomoo to buy this. Start with its paper account for options."}<Button small onClick={() => s.set({ view: "settings" })}>Open Settings</Button></div></Note>
-      : !account ? <Note>This login has no account that can trade US options. In the Moomoo app, open paper trading for options, or apply for options trading on your real account.</Note> : <>
+    {!m?.on || !m.connected ? <Note><div className="row wrap">{m?.on ? m.message : "Connect Moomoo to buy this. Start with its Paper Trading account for options."}<Button small onClick={() => s.set({ view: "settings" })}>Open Settings</Button></div></Note>
+      : !account ? <Note>This login has no account that can trade US options. In the Moomoo app, open Paper Trading for options, or apply for options trading on your real account.</Note> : <>
         <Field label="Account"><Select wide label="Account" value={account.id} onChange={setChosen} options={able.map((a) => [a.id, a.real ? `${a.label}, real money` : a.label])} /></Field>
         {account.real && !(m.real && m.real_options) && side === "buy" && <Note><div className="row wrap">Buying options with real money is switched off.<Button small onClick={() => s.set({ view: "settings" })}>Open Settings</Button></div></Note>}
         <div className="pair"><Field label="Contracts" hint={`One is ${c.size} shares`}><NumberInput label="Contracts" value={count} min={1} onChange={setCount} /></Field>
           <Field label="Limit price" hint="For each share" info={side === "buy" ? "You pay this price or less. At the ask, the order usually fills right away. Lower, it waits and may not fill." : "You get this price or more. At the bid, the order usually fills right away. Higher, it waits and may not fill."}><NumberInput label="Limit price" value={limit ?? null} min={0.01} unit={c.currency} onChange={setTyped} /></Field></div>
         {middle && now && middle !== limit && <button type="button" className="link small" onClick={() => setTyped(middle)}>Try the middle price, {middle.toFixed(2)}</button>}
         <Button type="submit" kind="primary" busy={busy} disabled={!count || count % 1 !== 0 || count < 1 || !limit || (side === "sell" && held < count)}>Review order</Button>
-        <p className="muted center">{account.real ? "Real money. Nothing is sent until you approve it." : "Moomoo paper account. No real money."}</p></>}
+        <p className="muted center">{account.real ? "Real money. Nothing is sent until you approve it." : "Moomoo Paper Trading account. No real money."}</p></>}
   </form>;
 }
 

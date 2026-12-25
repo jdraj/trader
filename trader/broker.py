@@ -180,13 +180,13 @@ def accounts() -> list[dict]:
         places = [m for m in a["trdmarket_auth"] if m in MARKETS]
         if not places or a["acc_status"] not in ("ACTIVE", "N/A") or a["acc_role"] == "IPO":
             continue
-        kind = str(a.get("sim_acc_type", ""))  # Moomoo has separate paper accounts for shares and for options
+        kind = str(a.get("sim_acc_type", ""))  # Moomoo has separate Paper Trading accounts for shares and for options
         if a["trd_env"] != "REAL" and kind == "OPTION" and "US" not in places:
             continue
         real, number = a["trd_env"] == "REAL", next((str(a[k]) for k in ("uni_card_num", "card_num") if str(a[k]) not in ("", "N/A")), str(a["acc_id"]))
         out.append({"id": str(int(a["acc_id"])), "real": real, "markets": places,
                     "shares": real or kind != "OPTION", "options": "US" in places and (real or kind in ("OPTION", "STOCK_AND_OPTION")),
-                    "label": f"Real account ending {number[-4:]}" if real else f"Moomoo paper{' options' if kind == 'OPTION' else ''}, {'/'.join(places)}",
+                    "label": f"Real account ending {number[-4:]}" if real else f"Moomoo Paper Trading{' options' if kind == 'OPTION' else ''}, {'/'.join(places)}",
                     "currency": HOME.get(a["security_firm"], "USD") if real else MARKETS[places[0]]})
     return sorted(out, key=lambda a: a["real"])
 
@@ -260,7 +260,7 @@ def past_orders(a: dict, start: str, end: str) -> list[dict]:
 
 
 def order_fees(a: dict, order_ids: list[str]) -> dict[str, float]:
-    """What Moomoo charged for each order, for up to 400 orders. Paper accounts have no fees."""
+    """What Moomoo charged for each order, for up to 400 orders. Paper Trading accounts have no fees."""
     return {str(r["order_id"]): number(r["fee_amount"]) for r in _ask("trade", "order_fee_query", order_id_list=order_ids, **_where(a)) if number(r["fee_amount"]) is not None}
 
 
@@ -397,13 +397,13 @@ def _check(t: dict, a: dict) -> None:
     c, place = config(), t["code"].split(".")[0]
     option = options.parse(t["symbol"])
     if option and not a["options"]:
-        raise TraderError(f"{a['label']} can't trade options. " + ("Choose an account that can trade in the US." if a["real"] else "Moomoo has a separate paper account for options."))
+        raise TraderError(f"{a['label']} can't trade options. " + ("Choose an account that can trade in the US." if a["real"] else "Moomoo has a separate Paper Trading account for options."))
     if not option and not a["shares"]:
         raise TraderError(f"{a['label']} is for options only. Choose another account for shares.")
     if option and options.expired(t["symbol"]):
         raise TraderError(f"{options.label(t['symbol'])} has expired.")
     if place not in a["markets"]:
-        raise TraderError(f"{a['label']} can't trade {t['symbol']}." + ("" if a["real"] else " Moomoo's paper accounts cover US and Hong Kong shares."))
+        raise TraderError(f"{a['label']} can't trade {t['symbol']}." + ("" if a["real"] else " Moomoo's Paper Trading accounts cover US and Hong Kong shares."))
     if a["real"] and not c["real"]:
         raise TraderError("Real-money orders are switched off. You can allow them in Settings, under Moomoo.")
     if a["real"] and option and t["side"] == "buy" and not c["real_options"]:
@@ -463,7 +463,7 @@ def create(account_id: str, symbol: str, side: str, type: str, qty: float, price
         if side == "sell":
             raise TraderError("A stop loss goes with a buy. To protect shares you already hold, set it in the Moomoo app.")
         if not a["real"]:
-            raise TraderError("Moomoo's paper accounts don't take stop orders. Leave the stop loss empty.")
+            raise TraderError("Moomoo's Paper Trading accounts don't take stop orders. Leave the stop loss empty.")
         if stop_loss >= at:
             raise TraderError(f"The stop loss must be below the buying price of {at:g}.")
     t = {"account": a["id"], "env": "real" if a["real"] else "paper", "label": a["label"], "symbol": symbol, "code": code, "name": name, "multiplier": options.SIZE if option else 1,

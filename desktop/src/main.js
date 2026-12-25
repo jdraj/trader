@@ -103,7 +103,7 @@ async function mayClose(action) {
   if (busy?.stops) lines.push(`${busy.stops === 1 ? "A stop loss isn't" : `${busy.stops} stop losses aren't`} at Moomoo yet. Trader places it after the buy fills, and only while it's open.`);
   if (busy?.automations) lines.push(busy.automations === 1 ? "A strategy is trading a simulation account. It pauses until you open Trader again."
     : `${busy.automations} strategies are trading simulation accounts. They pause until you open Trader again.`);
-  if (busy?.runs) lines.push(`${busy.runs === 1 ? "A strategy is" : `${busy.runs} strategies are`} watching your Moomoo account. Until you open Trader again, no orders are written, and stop losses on a Moomoo paper account aren't watched.`);
+  if (busy?.runs) lines.push(`${busy.runs === 1 ? "A strategy is" : `${busy.runs} strategies are`} watching your Moomoo account. Until you open Trader again, no orders are written, and stop losses on a Moomoo Paper Trading account aren't watched.`);
   if (!lines.length) return true;
   const { response } = await dialog.showMessageBox(...(win.isVisible() ? [win] : []), { type: "warning", title: "Trader", message: `${action} Trader now?`, detail: lines.join("\n\n"), buttons: [action, "Keep open"], defaultId: 1, cancelId: 1 });
   return response === 0;

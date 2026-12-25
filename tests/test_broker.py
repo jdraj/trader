@@ -219,3 +219,12 @@ def test_bursa_shares_with_real_money(opend):
     p = broker.account(REAL)["positions"][0]
     assert (p["symbol"], p["qty"], p["currency"]) == ("1155.KL", 100, "MYR")
     assert broker.create(REAL, "1155.KL", "sell", "limit", 100, 11)["status"] == "waiting"
+
+
+def test_older_rows_get_moomoos_own_name():
+    with db.connect() as c:
+        for label in ("Moomoo paper, US", "Real account ending 1234"):
+            c.execute("INSERT INTO runs(account,env,label,name,spec,symbol,currency,interval,budget,last_bar,created) VALUES('1','paper',?,'n','{}','AAPL','USD','1d',1,0,0)", (label,))
+    for _ in range(2):  # a second start changes nothing more
+        db._ready.clear()
+        assert [r["label"] for r in db.rows("SELECT label FROM runs ORDER BY id")] == ["Moomoo Paper Trading, US", "Real account ending 1234"]
