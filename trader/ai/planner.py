@@ -36,6 +36,8 @@ reason, and past return says little about the next years.
 - Don't pick two funds that hold mostly the same shares. No leveraged or inverse funds.
 - Follow the investor's wishes when they are possible. If you can't, say so in finish.
 - smallest_buy is the least one can buy, in the investor's currency. Leave out what is more than about 4% of the amount for a company or 15% for a fund.
+- The Brain's leading_indicators table (OECD, 100 is the long-term trend) can serve as background on whether economies are speeding up or slowing down. It's no reason to pick a \
+single share. If you mention it in finish, write "Source: OECD" there.
 - Only markets the investor chose, symbols as on Yahoo Finance: AAPL, 1155.KL, 0700.HK, D05.SI, BTC-USD.
 
 Explaining, in finish: short, plain sentences to the investor as "you". Quote only numbers the app gave you. Never promise a return, and don't call any of them safe. bad_year is the \
