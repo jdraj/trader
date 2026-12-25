@@ -502,7 +502,8 @@ def _rate(rates: dict, currency: str, at: float) -> float:
     if currency == "MYR":
         return 1.0
     s = rates[currency]
-    return float(s.iloc[max(0, s.index.searchsorted(pd.Timestamp(at, unit="s", tz="UTC"), side="right") - 1)])
+    # Moomoo's times have milliseconds, and pandas refuses to look those up among Yahoo's days, which count in whole seconds.
+    return float(s.iloc[max(0, s.index.searchsorted(pd.Timestamp(int(at), unit="s", tz="UTC"), side="right") - 1)])
 
 
 def _notes() -> dict[str, dict]:
