@@ -33,20 +33,20 @@ def set_contact(email: str) -> None:
     db.set_setting("sec_contact", email or None)
 
 
-def _get(url: str) -> bytes:
+def get(url: str) -> bytes:
     email = contact()
     if not email:
-        raise TraderError("The SEC asks for a contact email before it shares filings. Add one under Ideas and news, Big money.")
+        raise TraderError("The SEC asks for a contact email before it shares filings. Add one under Ideas and news, Big money, or in a company filings alert.")
     with _pace:  # the SEC allows 10 requests a second
         time.sleep(0.12)
     return web.get(url, agent=f"trader-app personal use {email}", limit=MAX_BYTES)
 
 
 def _json(url: str):
-    return json.loads(_get(url))
+    return json.loads(get(url))
 
 
-def _recent(cik: str) -> list[dict]:
+def recent(cik: str) -> list[dict]:
     r = _json(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json")["filings"]["recent"]
     return [dict(zip(r, values)) for values in zip(*r.values())]
 
@@ -108,7 +108,7 @@ def _holdings(cik: str, filing: dict) -> dict:
     table = next((f for f in files if f.lower().endswith(".xml") and f != "primary_doc.xml"), None)
     if not table:
         raise TraderError("That filing has no list of holdings.")
-    return parse_holdings(_get(f"{folder}/{table}"))
+    return parse_holdings(get(f"{folder}/{table}"))
 
 
 def fund(cik: str) -> dict:
@@ -117,7 +117,7 @@ def fund(cik: str) -> dict:
 
     def load():
         seen: dict[str, dict] = {}
-        for f in _recent(cik):  # newest first; amendments can be partial, so only full reports count
+        for f in recent(cik):  # newest first; amendments can be partial, so only full reports count
             if f["form"] == "13F-HR":
                 seen.setdefault(f["reportDate"], f)
         periods = sorted(seen, reverse=True)[:2]
@@ -155,11 +155,16 @@ def parse_insider(data: bytes, cik: str) -> list[dict] | None:
     return out
 
 
-def _cik(symbol: str) -> str:
+def ciks() -> dict[str, str]:
+    """The SEC's number for every company listed in the US."""
     def load():
         found = _json("https://www.sec.gov/files/company_tickers.json")
         return {x["ticker"]: str(x["cik_str"]) for x in found.values()}
-    cik = web.cached("tickers", 7 * 86400, load).get(symbol.upper())
+    return web.cached("tickers", 7 * 86400, load)
+
+
+def _cik(symbol: str) -> str:
+    cik = ciks().get(symbol.upper())
     if not cik:
         raise TraderError(f"{symbol} has no insider reports. They only exist for companies listed in the US.")
     return cik
@@ -170,11 +175,11 @@ def insiders(symbol: str) -> dict:
     def load():
         cik, trades = _cik(symbol), []
         since = time.strftime("%Y-%m-%d", time.gmtime(db.now() - 90 * 86400))
-        reports = [f for f in _recent(cik) if f["form"] == "4" and f["filingDate"] >= since]
+        reports = [f for f in recent(cik) if f["form"] == "4" and f["filingDate"] >= since]
 
         def read(f):
             name = f["primaryDocument"].split("/")[-1]
-            return parse_insider(_get(f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{f['accessionNumber'].replace('-', '')}/{name}"), cik)
+            return parse_insider(get(f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{f['accessionNumber'].replace('-', '')}/{name}"), cik)
         with ThreadPoolExecutor(5) as pool:
             own = [r for r in pool.map(read, reports[:20]) if r is not None]
         for report in own:

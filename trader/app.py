@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, portfolio, research, runs, strategies, suggestions, world
+from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, portfolio, research, runs, strategies, suggestions, world
 from .ai import chat, coach, planner, review, spend
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -41,9 +41,10 @@ def seed():
 async def lifespan(_: FastAPI):
     seed()
     alerts.tidy()
+    announcements.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
     workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick), automation.Worker(review.tick), automation.Worker(brain.tick), automation.Worker(journal.tick, every=60),
-               automation.Worker(alerts.tick, every=2), live.Feed()]
+               automation.Worker(alerts.tick, every=2), automation.Worker(announcements.tick, every=10), live.Feed()]
     for w in workers:
         w.start()
     yield
