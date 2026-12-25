@@ -60,6 +60,8 @@ works without a key.
 - **Notes** on what the news means for each stock or other item: looks good, better avoided, or worth watching. Each note links to
   its stories and shows how the price moved afterwards.
 - **Moomoo** accounts, positions and orders. You or the assistant can write an order, and only you can approve it.
+- **Options** on US shares and funds: every call and put with its price, a chart of what you could gain or lose, and buying them through
+  Moomoo, on its paper account for options or with real money.
 - **Strategies on Moomoo**, on a paper account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or
   with the button on the notification. A daily loss limit stops them, and **Stop everything** does it at once.
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
@@ -103,6 +105,20 @@ What to expect:
 - Moomoo can't link a take profit to a stop loss, so real orders have no take profit.
 - An order is sent once. If Moomoo doesn't confirm it, the app looks it up and never sends it again by itself.
 
+### Buy options
+
+Open **Options**, choose a US share, a last day and a contract. Trader shows what you pay, which is also the most you can lose, and what you
+could gain or lose at each price of the share.
+
+- Trader buys calls and puts, and sells the ones you hold. It can't sell options you don't have, or combine several into one order.
+- Options need their own Moomoo account: the paper account for options, or a real account that Moomoo approved for them. Real money also needs
+  **Allow buying options with real money** in Settings. The largest order you set counts the full cost, 100 shares for each contract.
+- Orders are limit orders, good for the day, and each one needs your approval.
+- Prices come from Moomoo when your plan includes US options for programs, otherwise from Yahoo Finance, which can be delayed. The expected
+  swing, the chance of a profit and the value before the last day are estimates (Black-Scholes, without dividends).
+- Trader reminds you from three days before an option you hold ends. An option that is worth something at the end can turn into buying or
+  selling 100 shares for each contract, so decide before then.
+
 ### Run a strategy on Moomoo
 
 Open a strategy, choose **Run it**, then **Moomoo**. Say which account, how much money it may use, and the bar size (15 minutes or longer).
@@ -111,6 +127,8 @@ Open a strategy, choose **Run it**, then **Moomoo**. Say which account, how much
   itself opens the order. Buys and sells both need your approval, on a paper account too.
 - A buy you don't approve lapses when the next bar closes, or after a day.
 - A strategy only sells shares it bought. Shares you bought yourself aren't touched. Strategies that sell short can't run here.
+- Signals use Moomoo's price history when your account includes it for programs, and Yahoo's otherwise. The list of strategies shows which one.
+  Backtests use Yahoo, so a signal can differ slightly from a test. Moomoo limits how many symbols you can look up in 30 days.
 - With real money, the stop loss goes to Moomoo and works by itself. Before a strategy sells, Trader cancels that stop loss, and puts it back if the
   sale doesn't happen. On a paper account, Trader watches the stop loss and writes a sell order. A take profit is always watched by Trader.
 - **Daily loss limit**, RM1,000 unless you change it in Settings: when strategies lose that much since 8 am Malaysian time, before fees, Trader stops
@@ -133,14 +151,14 @@ be reached or the key expires, the last copy keeps working.
 
 ## Not built yet
 
-- Options
+- More drawing tools, several charts side by side and saved layouts
 
 ## Good to know
 
 - Prices come from Yahoo Finance through an unofficial library. They can be delayed, wrong or briefly unavailable, and are
   for personal use.
 - The **Live** dot shows that a price is streaming. Some exchanges, such as Hong Kong and Malaysia, only send free prices about 15 minutes late or
-  not at all. The chart's history always comes from Yahoo.
+  not at all. The history on charts and in backtests always comes from Yahoo.
 - Alerts pause when you quit Trader or the computer sleeps. A price alert then looks back at what it missed. "Major news" means that at least three
   outlets report the same story, the US central bank publishes a decision, or betting odds jump by 20 points.
 - News loads when you open the page or ask the assistant, at most every 15 minutes. You can add any RSS feed under

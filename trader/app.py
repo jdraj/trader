@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, live, market, news, notes, odds, paper, research, runs, strategies, world
+from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, live, market, news, notes, odds, options, paper, research, runs, strategies, world
 from .ai import chat, passes
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -42,7 +42,7 @@ async def lifespan(_: FastAPI):
     seed()
     alerts.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick), automation.Worker(passes.tick), automation.Worker(brain.tick),
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick), automation.Worker(passes.tick), automation.Worker(brain.tick),
                automation.Worker(alerts.tick, every=2), live.Feed()]
     for w in workers:
         w.start()
@@ -517,6 +517,7 @@ class MoomooBody(BaseModel):
     on: bool | None = None
     port: int | None = None
     real: bool | None = None
+    real_options: bool | None = None
     largest: float | None = None
     day_loss: float | None = None
 
@@ -587,6 +588,18 @@ def moomoo_dismiss(ticket_id: int):
 @app.post("/api/moomoo/tickets/{ticket_id}/stop")
 def moomoo_retry_stop(ticket_id: int):
     return broker.retry_stop(ticket_id)
+
+
+# ---- Options ----
+
+@app.get("/api/options")
+def option_chain(symbol: str, expiry: str | None = None):
+    return options.chain(symbol, expiry)
+
+
+@app.get("/api/options/contract")
+def option_contract(symbol: str):
+    return options.contract(market.clean_symbol(symbol))
 
 
 class RunBody(BaseModel):

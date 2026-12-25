@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api } from "./api";
 import type { Account, Alert, AlertSpec, AiProvider, Backtest, Busy, CatalogItem, Drawings, Figure, Level, MoomooStatus, Screen, Strategy, Study, Trade } from "./types";
 
-export type View = "markets" | "company" | "screener" | "chart" | "news" | "strategies" | "alerts" | "accounts" | "settings";
+export type View = "markets" | "company" | "screener" | "chart" | "options" | "news" | "strategies" | "alerts" | "accounts" | "settings";
 export type Mode = "none" | "level" | "trend";
 export const INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "Day"], ["1wk", "Week"]] as const;
 
@@ -23,6 +23,7 @@ interface State {
   moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo"; moomooTab: "positions" | "orders" | "app" | "runs"; busy: Busy | null;
   marketTab: "world" | "us" | "bursa" | "economy"; screen: Screen; figures: Figure[];
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
+  pendingOption: { symbol: string; side: "buy" | "sell" } | null;
   alerts: Alert[] | null; alerting: { symbol: string; kind?: AlertSpec["kind"]; alert?: Alert } | null; unseen: number; eventsTurn: number;
   set: (p: Partial<State>) => void;
   toast: (text: string, bad?: boolean, icon?: string) => void;
@@ -42,7 +43,7 @@ export const useApp = create<State>((set, get) => ({
   marketTab: saved("marketTab", "world"), figures: [],
   screen: saved("screen", { market: "US", sector: "", shariah: false, all_shares: false, rules: [{ field: "revenue_growth", side: "min", value: 10 }, { field: "net_margin", side: "min", value: 10 }, { field: "pe", side: "max", value: 25 }] }),
   moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim", moomooTab: "positions", busy: null,
-  alerts: null, alerting: null, unseen: 0, eventsTurn: 0,
+  pendingOption: null, alerts: null, alerting: null, unseen: 0, eventsTurn: 0,
   set: (p) => {
     set(p);
     for (const k of PERSIST) if (k in p) keep(k, p[k]);

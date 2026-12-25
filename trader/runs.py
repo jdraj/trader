@@ -10,7 +10,7 @@ import time
 
 import pandas as pd
 
-from . import alerts, automation, broker, db, indicators, live, market, strategies
+from . import alerts, automation, broker, db, indicators, live, market, options, strategies
 from .errors import TraderError
 from .strategy import Strategy, costs_for, default_costs, distances, quantity, signals, with_company
 
@@ -19,6 +19,17 @@ BARS = {"15m": 900, "30m": 1800, "1h": 3600, "1d": 86400, "1wk": 7 * 86400}  # s
 NAMES = {"15m": "15-minute", "30m": "30-minute", "1h": "hourly", "1d": "daily", "1wk": "weekly"}
 GOING = "('sending','sent','unclear')"
 DAY = 86400
+
+
+# ---- Prices ----
+
+def _bars(symbol: str, interval: str) -> tuple[pd.DataFrame, market.Instrument, str]:
+    """What signals are worked out from: Moomoo's own prices where the account includes them, otherwise Yahoo's."""
+    frame = broker.history(symbol, interval)
+    if frame is None:
+        frame, info = market.candles(symbol, interval)
+        return frame, info, "Yahoo Finance"
+    return frame, market.Instrument(symbol, symbol, broker.MARKETS[broker.code_for(symbol).split(".")[0]], str(frame.index.tz), "stock", "Moomoo", ""), "Moomoo"
 
 
 # ---- Starting and stopping ----
@@ -32,6 +43,8 @@ def start(strategy_id: int, account_id: str, symbol: str, interval: str, budget:
     if not (math.isfinite(budget) and budget > 0):
         raise TraderError("Say how much money the strategy may use.")
     code, a = broker.code_for(symbol), broker.account(account_id)
+    if options.parse(broker.symbol_for(code)) or not a["shares"]:
+        raise TraderError("Strategies trade shares, not options. Choose a share, and an account for shares.")
     symbol, place = broker.symbol_for(code), code.split(".")[0]
     env, currency = "real" if a["real"] else "paper", broker.MARKETS[place]
     if place not in a["markets"]:
@@ -44,7 +57,7 @@ def start(strategy_id: int, account_id: str, symbol: str, interval: str, budget:
         most = broker.config()["largest"]
         if broker.in_ringgit(budget, currency) > most:
             raise TraderError(f"That is more than your limit of RM{most:,.0f} per buy. Use less money, or change the limit in Settings.")
-    frame, info = market.candles(symbol, interval)
+    frame, info, source = _bars(symbol, interval)
     closed = market.closed_bars(frame, interval, db.now())
     if closed.empty:
         raise TraderError("There isn't enough price history to start.")
@@ -53,9 +66,9 @@ def start(strategy_id: int, account_id: str, symbol: str, interval: str, budget:
         if db.row("SELECT 1 FROM runs WHERE active=1 AND account=? AND symbol=?", (a["id"], symbol)):
             raise TraderError(f"Another strategy already trades {symbol} in this account. Stop it first.")
         # The strategy is copied, so later edits don't change what's running. It waits for the next bar.
-        new = db.run("INSERT INTO runs(account,env,label,strategy_id,name,spec,symbol,currency,interval,budget,last_bar,message,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        new = db.run("INSERT INTO runs(account,env,label,strategy_id,name,spec,symbol,currency,interval,budget,last_bar,message,created,prices) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (a["id"], env, a["label"], strategy_id, name, spec.model_dump_json(), info.symbol, currency, interval, budget,
-                      closed.index[-1].timestamp(), "Waiting for the next bar to close", db.now()))
+                      closed.index[-1].timestamp(), "Waiting for the next bar to close", db.now(), source))
     return _row(new)
 
 
@@ -235,7 +248,9 @@ def _bar_name(r: dict, bar: pd.Timestamp) -> str:
 
 def step(r: dict) -> None:
     """One decision per closed bar."""
-    frame, info = market.candles(r["symbol"], r["interval"])
+    frame, info, source = _bars(r["symbol"], r["interval"])
+    if source != r["prices"]:
+        db.run("UPDATE runs SET prices=? WHERE id=?", (source, r["id"]))
     closed = market.closed_bars(frame, r["interval"], db.now())
     if closed.empty or closed.index[-1].timestamp() <= r["last_bar"]:
         return

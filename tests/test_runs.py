@@ -301,3 +301,43 @@ def test_tables_of_an_earlier_version_get_the_new_columns(tmp_path):
     c.close()
     alerts.tell("New", "", "order", ticket_id=3)
     assert [e["ticket_id"] for e in alerts.events()] == [3, None]
+
+
+def moomoo_days(w, closes):
+    end = pd.Timestamp(w.now, unit="s", tz="UTC").normalize()
+    w.opend.history = {"AAPL": [(f"{end - pd.Timedelta(days=len(closes) - 1 - i):%Y-%m-%d} 00:00:00", c) for i, c in enumerate(closes)]}
+    broker._history.clear()
+
+
+def test_signals_use_moomoos_prices_when_the_account_has_them(w):
+    moomoo_days(w, [100] * 20)
+    start()
+    assert run()["prices"] == "Moomoo"
+    w.now += 86400
+    moomoo_days(w, [100] * 19 + [110, 110])  # Yahoo still says 100, which is no signal
+    assert w.look()["side"] == "buy"
+
+
+def test_yahoo_is_used_when_moomoo_refuses_but_not_when_it_is_briefly_gone(w):
+    start()
+    assert run()["prices"] == "Yahoo Finance"
+    broker._refused.clear()
+    w.opend.history_error = "Request frequency is too high"
+    w.days.append(110)
+    w.now += 86400
+    assert w.look() is None and "frequency" in run()["message"]
+    w.opend.history_error = "History K-line quota is used up"
+    assert w.look()["side"] == "buy" and run()["prices"] == "Yahoo Finance"
+
+
+def test_moomoo_bars_are_named_by_when_they_start(w):
+    ends = ["10:30", "11:30", "12:30", "13:30", "14:30", "15:30", "16:00"]
+    starts = ["09:30", "10:30", "11:30", "12:30", "13:30", "14:30", "15:30"]
+    for given in (ends, starts):
+        w.opend.history = {"AAPL": [(f"2024-03-0{d} {t}:00", 100 + d) for d in (4, 5) for t in given]}
+        broker._history.clear()
+        f = broker.history("AAPL", "1h")
+        assert [f"{x:%H:%M}" for x in f.index[:7]] == starts and str(f.index.tz) == "America/New_York" and list(f.columns) == market.COLUMNS
+    w.opend.history = {"AAPL": [("2024-02-23 00:00:00", 1), ("2024-03-01 00:00:00", 2)]}
+    assert [f"{x:%a %d}" for x in broker.history("AAPL", "1wk").index] == ["Mon 19", "Mon 26"]
+    assert broker.history("AAPL", "1m") is None
