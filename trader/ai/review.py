@@ -7,7 +7,7 @@ import threading
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, db, highlights, ideas, market, news, notes
+from .. import alerts, db, highlights, ideas, lessons, market, news, notes
 from ..errors import TraderError
 from ..strategy import Strict
 from . import chat, spend, tools
@@ -176,6 +176,7 @@ def _study(provider, model: str, h: Highlight, stories: list[dict]) -> tuple[str
     known = [{k: n[k] for k in ("symbol", "view", "reason")} for n in notes.latest() if n["symbol"] in h.symbols]
     given = {"event": h.title, "hours_since_first_report": round((db.now() - published) / 3600, 1), "stories": [_story(i) for i in h.news_ids[:2]],
              "same_event": [{"id": n["id"], "title": n["title"], "from": n["publisher"], "kind": n["kind"]} for n in stories if n["id"] in h.news_ids[2:]],
+             "investors_own_lessons": [x["text"] for x in lessons.listing("real")] if db.row("SELECT 1 FROM lessons WHERE env='real' AND removed=0") else [],
              "related_headlines": _related(h, stories), "prices": [_facts(s, published) for s in h.symbols], "existing_notes": known}
     look = ("read_story", "get_prices", "get_company")
     definitions = [d for d in tools.definitions() if d["name"] in (*look, "save_idea", "save_note")] + [_tool("pass_on", PassOn)]
