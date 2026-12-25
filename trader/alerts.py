@@ -1,4 +1,5 @@
-"""Alerts: a price is reached, a share moves a lot in a day, chart rules come true, or major news breaks.
+"""Alerts: a price is reached, a share moves a lot in a day, chart rules come true, major news breaks, or a
+US company files something important with the SEC.
 
 They are checked in the background while the app runs. After a gap, such as a sleeping computer, price alerts also look at
 the minutes that were missed.
@@ -12,7 +13,7 @@ from typing import Literal
 import pandas as pd
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from . import db, indicators, live, market, news, odds
+from . import announcements, db, filings, indicators, live, market, news, odds
 from .errors import TraderError
 from .strategy import Group, Strict, with_group
 
@@ -51,8 +52,14 @@ class NewsAlert(Strict):
     words: str = Field("", max_length=100)
 
 
+class FilingAlert(Strict):
+    """Important filings of one US company, or, without a symbol, of every one the user holds or watches."""
+    kind: Literal["filing"] = "filing"
+    topics: list[Literal["results", "leaders", "deals", "shares", "trouble"]] = Field(default_factory=lambda: list(announcements.TOPICS), min_length=1, max_length=5)
+
+
 class Spec(BaseModel):
-    spec: PriceAlert | MoveAlert | RulesAlert | NewsAlert = Field(discriminator="kind")
+    spec: PriceAlert | MoveAlert | RulesAlert | NewsAlert | FilingAlert = Field(discriminator="kind")
 
 
 def parse(raw: dict):
@@ -94,6 +101,9 @@ def describe(spec, symbol: str | None) -> str:
     if spec.kind == "rules":
         said = (" and " if spec.rules.match == "all" else " or ").join(f"{_operand(c.left)} {OPS[c.op]} {_operand(c.right)}" for c in spec.rules.conditions)
         return f"{symbol}: {said}, on the {BARS[spec.interval]} chart"
+    if spec.kind == "filing":
+        some = [said for k, said in announcements.TOPICS.items() if k in spec.topics]
+        return f"Filings by {symbol or 'US companies you hold or watch'}" + ("" if len(some) == len(announcements.TOPICS) else f": {', '.join(some)}")
     if symbol:
         return f"News about {symbol}" + (f" with “{spec.words}”" if spec.words else "")
     return f"News with “{spec.words}”" if spec.words else "Major news"
@@ -127,6 +137,15 @@ def _start(spec, symbol: str | None) -> tuple[dict, str]:
     if spec.kind == "news":
         top = db.row("SELECT MAX(id) AS id FROM news")["id"] or 0
         return {"seen": top, "told": []}, next((w["name"] for w in news.watchlist() if w["symbol"] == symbol), "")
+    if spec.kind == "filing":
+        if not filings.contact():
+            raise TraderError("The SEC asks for a contact email before it shares filings. Add one first.")
+        name = ""
+        if symbol:
+            if symbol not in filings.ciks():
+                raise TraderError(f"{symbol} doesn't file with the SEC. Only companies listed in the US do.")
+            name = (db.row("SELECT name FROM watchlist WHERE symbol=?", (symbol,)) or {}).get("name") or ""
+        return {"seen": db.row("SELECT MAX(id) AS id FROM announcements")["id"] or 0}, name
     interval = spec.interval if spec.kind == "rules" else "1d"
     frame, info = market.candles(symbol, interval)
     live.want([symbol])
@@ -151,7 +170,7 @@ def save(raw: dict, symbol: str | None = None, alert_id: int | None = None) -> d
         spec.words = " ".join(spec.words.split())
         if symbol and not any(w["symbol"] == symbol for w in news.watchlist()):
             raise TraderError(f"Add {symbol} to your watchlist first. Trader follows news about the companies there.")
-    elif not symbol:
+    elif not symbol and spec.kind != "filing":
         raise TraderError("Choose a symbol for this alert.")
     if alert_id is None and db.row("SELECT COUNT(*) AS n FROM alerts")["n"] >= MOST:
         raise TraderError(f"You have {MOST} alerts. Delete some first.")
@@ -367,7 +386,26 @@ def _odds(state: dict, now: float) -> list[dict]:
     return out
 
 
-CHECKS = {"price": (_price, 0), "move": (_move, 10), "rules": (_rules, 30), "news": (_news, 60)}
+def _filing(a: dict, spec: FilingAlert, state: dict) -> list[dict]:
+    if not filings.contact():
+        raise TraderError("The SEC asks for a contact email before it shares filings. Edit this alert to add one.")
+    now, out, told = db.now(), [], set()
+    for f in db.rows("SELECT * FROM announcements WHERE id>? ORDER BY id", (state["seen"],)):
+        state["seen"] = f["id"]
+        topic = next((t for t in f["topics"].split(",") if t in spec.topics), None)
+        if not topic or f["filed"] < a["created"] or now - f["filed"] > 7 * 86400 or a["symbol"] not in (None, f["symbol"]) or f["accession"] in told:
+            continue
+        told.add(f["accession"])  # a company with two kinds of shares files once for both
+        text = json.loads(f["text"])
+        text = text[topic] if isinstance(text, dict) else text
+        when = f"Filed on {pd.Timestamp(f['filed'], unit='s', tz='America/New_York'):%d %b}, New York time. " if now - f["filed"] > 12 * 3600 else ""
+        out.append({"title": f"{f['symbol']}: {json.loads(f['titles'])[topic]}", "text": when + text, "url": f["url"], "symbol": f["symbol"]})
+    if not out and (problem := announcements.problem()):
+        raise TraderError(problem)
+    return out
+
+
+CHECKS = {"price": (_price, 0), "move": (_move, 10), "rules": (_rules, 30), "news": (_news, 60), "filing": (_filing, 10)}
 _next: dict[int, float] = {}
 
 
@@ -390,14 +428,14 @@ def check(a: dict) -> None:
             return  # changed or deleted meanwhile
         db.run("UPDATE alerts SET state=?, problem=?, active=?, fired=COALESCE(?,fired) WHERE id=?", (after, problem, 0 if done else 1, db.now() if found else None, a["id"]))
         for f in found:
-            tell(**f, kind=a["kind"], symbol=a["symbol"], alert_id=a["id"])
+            tell(**{"symbol": a["symbol"], **f}, kind=a["kind"], alert_id=a["id"])
 
 
 def tick() -> None:
     active = db.rows("SELECT * FROM alerts WHERE active=1")
     if not active:
         return
-    live.want({a["symbol"] for a in active if a["symbol"] and a["kind"] != "news"})
+    live.want({a["symbol"] for a in active if a["symbol"] and a["kind"] not in ("news", "filing")})
     if any(a["kind"] == "news" for a in active):
         news.refresh_if_stale(wait=False)
     _spans.clear()

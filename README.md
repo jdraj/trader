@@ -45,8 +45,8 @@ works without a key.
   draws the few that matter and explains them. See [how it works and what it costs](#analyze-a-chart).
 - **Live prices** on the chart, the watchlist and company pages, for US shares, indices, currencies and coins. They come from Moomoo when your
   account includes them, and from Yahoo otherwise. Simulated market orders fill at them.
-- **Alerts** for a price, a big move in a day, a chart rule such as RSI below 30, news about a company, or major news. They show up as
-  Windows notifications. Alerts never place an order.
+- **Alerts** for a price, a big move in a day, a chart rule such as RSI below 30, news about a company, major news, or
+  [important filings](#company-filings) by US companies you hold or watch. They show up as Windows notifications. Alerts never place an order.
 - **Watchlist** you fill by searching, or from ready-made lists such as Forex, Crypto and Bursa Malaysia.
 - **Markets** with a world map of indices, commodities, currencies, bond yields and coins, maps of the S&P 500 and Bursa Malaysia by
   sector, and the Malaysian and US economy.
@@ -106,6 +106,18 @@ Open **Ideas and news, Highlights** and click **Review now**, or choose how ofte
   estimate from the size of the requests and the prices in December 2026.
 - The daily limit starts at 0.50 US dollars. Trader works out the cost from the tokens used, and stops before a request that could go over. If a model declines
   a request and another one takes over, that one can go slightly over. Set a limit with your AI provider too if you want a guarantee.
+
+## Company filings
+
+US companies must tell the SEC within days when something important happens. Under **Alerts, New alert, Filings**, Trader can tell you about
+results, changes at the top, big deals, new shares for sale and signs of trouble, for all US companies you hold or watch or for one of them.
+
+- Trader looks about every 5 minutes, longer with more than 30 companies, and hourly at night in New York and at weekends. After a gap it
+  tells you what it missed in the last 7 days.
+- Pay plans, ordinary loans, bond sales and amendments are left out. So are the catch-all parts of a report, "other events" and "Regulation FD",
+  where companies put everything from buybacks to slide shows. Simple rules decide this, so now and then one is missed or shown needlessly.
+- Companies based outside the US that report on form 6-K, such as TSMC, aren't covered, because that form doesn't say what it's about.
+- It needs a contact email, which goes only to sec.gov, and no AI key. Filing alerts never place an order.
 
 ## Good to know about company figures
 

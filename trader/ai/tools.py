@@ -182,8 +182,8 @@ class StopAutomation(Strict):
 
 class CreateAlert(Strict):
     """Set an alert that notifies the user, also when the app's window is closed. Only when they ask to be told about something. Alerts never trade.
-    Give exactly one of price_above, price_below, day_move_percent, rules or news."""
-    symbol: str | None = Field(None, description="Needed for all but news. For news, a watchlist symbol, or leave out")
+    Give exactly one of price_above, price_below, day_move_percent, rules, news or filings."""
+    symbol: str | None = Field(None, description="Needed for all but news and filings. For news, a watchlist symbol, or leave out. For filings, a US company, or leave out for all that the user holds or watches")
     price_above: float | None = Field(None, description="Tells once, when the price reaches this")
     price_below: float | None = None
     day_move_percent: float | None = Field(None, description="Moves this much in a day, up or down")
@@ -191,6 +191,7 @@ class CreateAlert(Strict):
     interval: Interval = Field("1d", description="Bar size for rules")
     news: Literal["major", "about_symbol", "words"] | None = Field(None, description="major: anything several outlets report at once")
     news_words: str = Field("", max_length=100, description="Words that must all appear in the story")
+    filings: list[Literal["results", "leaders", "deals", "shares", "trouble"]] | None = Field(None, min_length=1, description="SEC filings on these topics: results, changes at the top, big deals, new shares for sale, signs of trouble")
 
 
 class ListAlerts(Strict):
@@ -479,13 +480,15 @@ def stop_moomoo_strategy(a: StopMoomooStrategy, emit):
 
 
 def create_alert(a: CreateAlert, emit):
-    given = [k for k in ("price_above", "price_below", "day_move_percent", "rules", "news") if getattr(a, k) is not None]
+    given = [k for k in ("price_above", "price_below", "day_move_percent", "rules", "news", "filings") if getattr(a, k) is not None]
     if len(given) != 1:
-        raise TraderError("Give exactly one of price_above, price_below, day_move_percent, rules or news.")
+        raise TraderError("Give exactly one of price_above, price_below, day_move_percent, rules, news or filings.")
     if given[0] == "news":
         if (a.news == "words") != bool(a.news_words) and a.news != "about_symbol" or (a.news == "about_symbol") != bool(a.symbol):
             raise TraderError("news=words needs news_words, news=about_symbol needs a symbol, and news=major takes neither.")
         spec = {"kind": "news", "words": a.news_words}
+    elif given[0] == "filings":
+        spec = {"kind": "filing", "topics": a.filings}
     elif given[0] == "rules":
         spec = {"kind": "rules", "interval": a.interval, "rules": a.rules.model_dump()}
     elif given[0] == "day_move_percent":
