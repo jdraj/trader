@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import { api } from "../api";
 import { attempt, useApp } from "../store";
 import type { ShapeKind } from "../types";
-import { Button, Icon, Segmented } from "../ui";
+import { Button, Icon, Info, Segmented } from "../ui";
 import { type Card, TradeCard } from "./TradeCard";
 
 interface Step { name: string; failed?: boolean; detail?: string | null; running?: boolean }
@@ -22,6 +22,16 @@ const STEP: Record<string, string> = {
   start_automation: "Started an automation", stop_automation: "Stopped an automation",
 };
 const IDEAS = ["Build a strategy that buys dips in an uptrend, then test it here.", "Suggest a trade here with a stop loss and take profit, risking 1%.", "How are my simulation accounts doing?"];
+
+const CAUTION = "The assistant can be wrong, and its suggestions aren't financial advice. You decide what to trade. Moomoo orders always wait for your approval.";
+
+/** What to show of a reply. Models sometimes write the trade card out as tags, or add a disclaimer that the chat already shows above.
+    A card written without a real one below it is shown as a plain list, so the trade isn't lost. */
+export function tidy(text: string, hasCard: boolean, arriving: boolean) {
+  const shown = text.replace(/(?:```\w*\s*)?<(card|suggest_trade)>([\s\S]*?)(?:<\/\1>(?:\s*```)?|$)/g, (_, _tag, inside: string) => hasCard || arriving ? "" :
+    [...inside.matchAll(/<(\w+)>([^<]*)<\/\1>/g)].filter(([, k]) => k !== "type").map(([, k, v]) => `\n- **${k[0].toUpperCase()}${k.slice(1).replace(/_/g, " ")}**: ${v.trim()}`).join("") + "\n");
+  return (arriving ? shown.replace(/<\w*$/, "") : shown).replace(/^[ \t>*_]*disclaimer[ \t*_]*:.*$/gim, "").trim();
+}
 
 /** The colours of the assistant's drawings, as numbers in `tints`. */
 const TINT: Record<ShapeKind, number> = { level: 3, trend: 1, ray: 1, channel: 1, box: 4, fib: 0, vertical: 4, text: 5, measure: 0 };
@@ -140,21 +150,25 @@ export function Assistant({ ideas = IDEAS }: { ideas?: string[] }) {
       <div className="assistant-bar">
         {memory.chatId || memory.messages.length ? <span className="muted">{s.ai.find((a) => a.id === provider)?.label}</span>
           : ready.length > 1 ? <Segmented small label="AI provider" value={provider!} onChange={(v) => { memory.provider = v; push(); }} options={ready.map((a) => [a.id, a.label.replace("Google ", "")])} /> : <span className="muted">{ready[0].label}</span>}
+        {s.cautionSeen && <Info about="the assistant's suggestions">{CAUTION}</Info>}
         <span className="grow" /><Button kind="ghost" small icon="history" aria-label="Past conversations" aria-pressed={!!chats} disabled={!!running} onClick={() => (chats ? setChats(null) : attempt(async () => setChats(await api("chats"))))} />
         <Button kind="ghost" small icon="plus" aria-label="New conversation" disabled={!!running} onClick={fresh} />
       </div>
+      {!s.cautionSeen && <div className="caution" role="note"><p>{CAUTION}</p><Button small onClick={() => s.set({ cautionSeen: true })}>Got it</Button></div>}
       {chats ? <ul className="chat-list">{chats.map((c) => <li key={c.id}><button type="button" onClick={() => open(c)}>{c.title}</button><Button kind="ghost" small icon="trash" aria-label={`Delete ${c.title}`} onClick={() => attempt(async () => { await api(`chats/${c.id}`, "DELETE"); if (memory.chatId === c.id) fresh(); setChats(await api("chats")); })} /></li>)}{!chats.length && <li className="empty">No past conversations.</li>}</ul>
         : <div className="messages">
           {!memory.messages.length && <div className="ideas"><h3>What would you like to do?</h3>{ideas === IDEAS && <button type="button" className="first" onClick={analyze}><Icon name="spark" size={16} /><span><b>Analyze this chart</b><small>Finds the trend, levels and Fibonacci retracements, draws the ones that matter and explains them.</small></span></button>}{ideas.map((x) => <button key={x} type="button" onClick={() => go(x)}>{x}</button>)}</div>}
-          {memory.messages.map((m, i) => m.role === "you" ? <div key={i} className="you">{m.text}</div> : (
-            <div key={i} className="ai">
+          {memory.messages.map((m, i) => {
+            if (m.role === "you") return <div key={i} className="you">{m.text}</div>;
+            const arriving = !!running && i === memory.messages.length - 1, shown = tidy(m.text, !!m.cards?.length, arriving);
+            return <div key={i} className="ai">
               {!!m.steps?.length && <ul className="steps">{m.steps.map((x, n) => <li key={n} className={x.failed ? "failed" : ""} title={x.detail ?? undefined}>{x.running ? <span className="spinner" /> : <Icon name={x.failed ? "warn" : "check"} size={13} />}{STEP[x.name] ?? x.name}{x.failed && ": didn't work"}{x.name === "file_reply" && x.detail && `. ${x.detail}`}</li>)}</ul>}
-              {m.text && <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}>{m.text}</Markdown>}
-              {!(running && i === memory.messages.length - 1) && m.cards?.map((c) => <TradeCard key={JSON.stringify(c)} card={c} />)}
-              {running && i === memory.messages.length - 1 && !m.text && !m.steps?.some((x) => x.running) && <span className="thinking">Thinking</span>}
-              {memory.chatId && !m.error && m.note !== "Stopped." && m.text.length > 150 && !(running && i === memory.messages.length - 1) && <SaveReply m={m} />}
+              {shown && <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}>{shown}</Markdown>}
+              {!arriving && m.cards?.map((c) => <TradeCard key={JSON.stringify(c)} card={c} />)}
+              {arriving && !shown && !m.steps?.some((x) => x.running) && <span className="thinking">Thinking</span>}
+              {memory.chatId && !m.error && m.note !== "Stopped." && m.text.length > 150 && !arriving && <SaveReply m={m} />}
               {m.tokens && <p className="tokens" title="What your AI provider charges for: what it read, and what it wrote including its thinking">{(m.tokens.input + m.tokens.output).toLocaleString("en-US")} tokens</p>}{m.note && <p className="muted">{m.note}</p>}{m.error && <p className="error" role="alert">{m.error}</p>}
-            </div>))}<div ref={end} /></div>}
+            </div>; })}<div ref={end} /></div>}
       <form className="composer" onSubmit={(e) => { e.preventDefault(); go(text); }}>
         <textarea ref={area} rows={1} value={text} placeholder={s.view === "news" ? "Ask about the news" : `Ask about ${s.symbol}`} aria-label="Message the assistant" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(text); } }} />
         {running ? <Button kind="soft" icon="stop" aria-label="Stop" onClick={() => running?.abort()} /> : <Button type="submit" kind="primary" icon="send" aria-label="Send" disabled={!text.trim()} />}

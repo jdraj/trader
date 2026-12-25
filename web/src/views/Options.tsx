@@ -25,11 +25,13 @@ function Chain({ c, picked, pick }: { c: OptionChain; picked: string | null; pic
     return kind === "call" ? out : [out[3], out[4], out[2], out[1], out[0]];
   };
   const about = { oi: <Info about="open contracts">How many of these contracts people hold. With few of them, buying and selling prices are further apart.</Info>, iv: <Info about="expected swing">How much the price implies the share will move in a year. The higher it is, the more you pay.</Info> };
+  // The outer two columns are hidden on narrower windows, so a cell that spans a side needs a version for each width.
+  const heading = (name: string, when: string) => [["extra", 5], ["slim", 3]].map(([look, span]) => <th key={look} colSpan={+span} className={`chain-side ${look}`}>{name} <small>gain when {c.symbol} {when}</small></th>);
   return <div className="table-wrap chain" ref={box} tabIndex={0} role="region" aria-label={`Options on ${c.symbol} that end on ${day(c.expiry)}`}><table>
-    <thead><tr><th colSpan={5} className="chain-side">Calls <small>gain when {c.symbol} rises</small></th><th /><th colSpan={5} className="chain-side">Puts <small>gain when {c.symbol} falls</small></th></tr>
+    <thead><tr>{heading("Calls", "rises")}<th />{heading("Puts", "falls")}</tr>
       <tr><th className="num extra">Open {about.oi}</th><th className="num extra">Swing {about.iv}</th><th className="num">Last</th><th className="num">Bid</th><th className="num">Ask</th><th className="strike">Strike</th><th className="num">Bid</th><th className="num">Ask</th><th className="num">Last</th><th className="num extra">Swing</th><th className="num extra">Open</th></tr></thead>
     <tbody>{c.rows.flatMap((r, i) => [
-      ...(i === split ? [<tr key="spot" className="spot"><td colSpan={11}><span>{c.symbol} {price(c.price)}</span></td></tr>] : []),
+      ...(i === split ? [<tr key="spot" className="spot"><td colSpan={2} className="extra" /><td colSpan={3} /><td><span>{c.symbol} {price(c.price)}</span></td><td colSpan={3} /><td colSpan={2} className="extra" /></tr>] : []),
       <tr key={r.strike}>{cells(r.call, "call", r.strike)}<th scope="row" className="strike">{r.strike}</th>{cells(r.put, "put", r.strike)}</tr>])}</tbody></table></div>;
 }
 
