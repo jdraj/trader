@@ -110,6 +110,13 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .trades-done :is(th, td):last-child { position: sticky; right: 0; background: var(--panel); } .trades-done th:last-child { z-index: 2; }
 .journal-note { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; } .field textarea { width: 100%; min-height: 90px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); resize: vertical; }
 
+/* Portfolio */
+.portfolio-form { display: grid; gap: 16px; } .portfolio-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; } .portfolio-form .segmented { display: flex; } .portfolio-form .segmented button:not([aria-pressed="true"]) { background: var(--raised); } .portfolio-form textarea { min-height: 60px; } .portfolio-form .select { flex: none; } .levels dd { white-space: nowrap; }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; } .levels button { display: grid; gap: 8px; padding: 14px 16px; text-align: left; color: inherit; } .levels button:hover { border-color: var(--line-strong); } .levels button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); }
+.level-amount { display: flex; align-items: baseline; gap: 8px; } .level-amount strong { font: 700 24px var(--head); }
+.portfolio-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; } .portfolio-top section { display: grid; gap: 12px; align-content: start; } .dots { list-style: disc; padding-left: 18px; }
+.holding { display: grid; white-space: normal; min-width: 260px; } .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; } .portfolio-foot { padding-top: 10px; }
+
 /* Chart screen */
 .chart-view { display: grid; height: 100%; gap: 4px; padding: 0 4px 0 0; grid-template: "bar bar bar" auto "watch chart side" minmax(0, 1fr) "watch bottom side" 210px / 256px minmax(0, 1fr) 340px; }
 .chart-view.no-watch { grid-template: "bar bar" auto "chart side" minmax(0, 1fr) "bottom side" 210px / minmax(0, 1fr) 340px; } .chart-view.no-side { grid-template: "bar bar" auto "watch chart" minmax(0, 1fr) "watch bottom" 210px / 256px minmax(0, 1fr); } .chart-view.no-watch.no-side { grid-template: "bar" auto "chart" minmax(0, 1fr) "bottom" 210px / minmax(0, 1fr); }
@@ -299,14 +306,15 @@ main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(>
 
 /* Motion. Short, and only opacity and transforms, which the graphics card draws without laying out the page again. Nothing waits for it: clicks
    and prices go through while it runs, and things close at once. All of it is off when Windows' animation effects are off. */
-.chart-reveal { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   main > * { animation: appear .16s ease-out; }
   .loading { animation: appear .15s .1s ease-out backwards; } /* a quick load shows no spinner */
   .menu-panel { animation: drop .12s ease-out; } .tip { animation: appear .1s ease-out; }
   dialog[open] { animation: pop .16s cubic-bezier(.2, .8, .3, 1); } dialog[open]::backdrop { animation: appear .16s ease-out; }
   .toasts > div { animation: rise .18s ease-out; }
-  .chart-reveal { display: block; position: absolute; z-index: 3; inset-block: 0; left: 0; width: 130%; pointer-events: none; background: linear-gradient(to right, transparent, var(--panel) 23%); transform: translateX(77%); animation: sweep .35s ease-out; }
+  .chart-reveal { position: absolute; inset: 0 auto auto 0; z-index: 1; overflow: hidden; pointer-events: none; } /* below the crosshair and drawings */
+  .chart-reveal > div { width: 130%; height: 100%; overflow: hidden; mask-image: linear-gradient(to right, transparent, #000 23%); transform: translateX(77%); animation: sweep .35s ease-out; }
+  .chart-reveal > div > div { height: 100%; transform: translateX(-77%); animation: hold .35s ease-out; } .chart-reveal canvas { display: block; background: var(--panel); } /* moves back by as much, so the picture stands still */
   .btn, .sides button { transition: background .12s, border-color .12s, scale .1s; }
   .btn:active:not(:disabled), .sides button:active { scale: .98; } .btn:active:not(:disabled)::after, .sides button:active::after { content: ""; position: absolute; inset: -8px; } /* a click on the very edge still counts */
   .segmented button, .tabs [role="tab"], .switch, .account-picker button, .watchlist li, .menu-list button { transition: background .12s, color .12s, border-color .12s; }
@@ -315,4 +323,4 @@ main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(>
 @keyframes drop { from { opacity: 0; translate: 0 -5px; } }
 @keyframes rise { from { opacity: 0; translate: 0 10px; } }
 @keyframes pop { from { opacity: 0; scale: .98; translate: 0 6px; } }
-@keyframes sweep { from { transform: translateX(-23.1%); } }
+@keyframes sweep { from { transform: translateX(-23.1%); } } @keyframes hold { from { transform: translateX(23.1%); } }

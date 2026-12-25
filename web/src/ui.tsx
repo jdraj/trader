@@ -7,6 +7,7 @@ const PATHS: Record<string, string> = {
   strategies: "M5 6h9M18 6h1M5 12h1M10 12h9M5 18h7M16 18h3M16 4v4M8 10v4M14 16v4",
   news: "M12 4a5.5 5.5 0 0 0-3 10.1V17h6v-2.9A5.5 5.5 0 0 0 12 4ZM10 20h4",
   accounts: "M4 8a2 2 0 0 1 2-2h12v4M4 8v9a2 2 0 0 0 2 2h14v-9H6a2 2 0 0 1-2-2ZM16.5 14.5h0",
+  portfolio: "M11 5a7.5 7.5 0 1 0 8 8h-8ZM15 4a6 6 0 0 1 5 5h-5Z",
   journal: "M7 4h11v16H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M12 9h3M12 13h3",
   settings: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 3v3M12 18v3M4.2 7.5l2.6 1.5M17.2 15l2.6 1.5M4.2 16.5 6.8 15M17.2 9l2.6-1.5",
   search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM15.5 15.5 20 20", plus: "M12 5v14M5 12h14", close: "M6 6l12 12M18 6 6 18",
@@ -99,8 +100,8 @@ export function Modal({ title, onClose, children, actions, wide }: { title: stri
     </dialog>
   );
 }
-export const Confirm = ({ title, text, action, onYes, onClose }: { title: string; text: string; action: string; onYes: () => void; onClose: () => void }) => (
-  <Modal title={title} onClose={onClose} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" onClick={() => { onClose(); onYes(); }}>{action}</Button></>}><p>{text}</p></Modal>
+export const Confirm = ({ title, text, action, onYes, onClose, kind = "danger" }: { title: string; text: string; action: string; kind?: "danger" | "primary"; onYes: () => void; onClose: () => void }) => (
+  <Modal title={title} onClose={onClose} actions={<><Button onClick={onClose}>Cancel</Button><Button kind={kind} onClick={() => { onClose(); onYes(); }}>{action}</Button></>}><p>{text}</p></Modal>
 );
 
 export function Menu({ button, children, label, align = "left" }: { button: ReactNode; children: (close: () => void) => ReactNode; label: string; align?: "left" | "right" }) {
