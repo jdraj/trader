@@ -5,6 +5,7 @@ simulation accounts. Real money, Moomoo's paper accounts and simulation are neve
 
 A trade runs from the first order that opens a position to the one that closes it, so buying or selling in parts is still one trade.
 """
+import bisect
 import csv
 import io
 import logging
@@ -18,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from . import broker, db, market, options
+from . import broker, db, market, measures, options
 from .errors import TraderError
 
 log = logging.getLogger("trader.journal")
@@ -27,6 +28,8 @@ HOME = ZoneInfo("Asia/Kuala_Lumpur")
 FEW = 10  # below this many trades, a group says more about luck than about the user
 DAY = 86400
 NO_SETUP = "No setup noted"
+SOON = DAY
+AFTER_LOSS, BIG, ADDED = "Within a day of a loss", "Much bigger than usual", "Bought more while losing"
 
 
 # ---- Storing Moomoo's orders ----
@@ -182,7 +185,9 @@ def _quietly() -> None:
 
 
 def tick() -> None:
-    """Keeps the journal up to date by itself once the user has asked for Moomoo's orders."""
+    """Keeps the journal up to date by itself once the user has asked for Moomoo's orders, and measures new trades."""
+    for where in WHERE:
+        measures.fill(finished(where))
     if db.get_setting("journal_auto") and broker.config()["on"] and not _state["running"] and time.time() - _tried[0] > 3600 and db.now() - (db.get_setting("journal_synced") or 0) > 3600:
         _tried[0] = time.time()
         _quietly()
@@ -327,7 +332,8 @@ def import_file(text: str, env: str) -> dict:
 def remove_imported(env: str) -> int:
     """Takes back orders that only came from files."""
     with db.LOCK, db.connect() as c:
-        c.execute("DELETE FROM journal_notes WHERE key IN (SELECT 'm' || id FROM journal_orders WHERE env=? AND source='file')", (env,))
+        for table in ("journal_notes", "journal_reviews", "journal_measures"):
+            c.execute(f"DELETE FROM {table} WHERE key IN (SELECT 'm' || id FROM journal_orders WHERE env=? AND source='file')", (env,))
         return c.execute("DELETE FROM journal_orders WHERE env=? AND source='file'", (env,)).rowcount
 
 
@@ -368,7 +374,7 @@ def _open(o: dict, sign: int, fees: float, qty: float) -> dict:
     risk = abs(o["price"] - o["stop"]) * qty if o["stop"] and sign * (o["price"] - o["stop"]) > 0 else None
     return {"keys": [o["key"]], "symbol": o["symbol"], "name": o["name"], "currency": o["currency"], "direction": "long" if sign > 0 else "short", "opened": o["time"], "closed": None,
             "setup": o["setup"], "size": options.SIZE if options.parse(o["symbol"]) else 1, "risk": risk, "bought": qty, "in": qty * o["price"], "bought_all": qty, "cost_all": qty * o["price"], "sold": 0.0, "out": 0.0, "fees": fees,
-            "held": qty, "gross": 0.0, "sign": sign, "ended": False}
+            "held": qty, "first": o["price"], "added_losing": False, "gross": 0.0, "sign": sign, "ended": False}
 
 
 def _pair(orders: list[dict]) -> tuple[list[dict], dict[str, float]]:
@@ -391,6 +397,7 @@ def _pair(orders: list[dict]) -> tuple[list[dict], dict[str, float]]:
         if t:
             # Selling a part keeps the average, so the cost of what is gone leaves the sum first.
             cost = t["in"] / t["bought"]
+            t["added_losing"] = t["added_losing"] or sign * (o["price"] / cost - 1) < -0.01
             t["in"] = t["held"] * cost + left * o["price"]
             t["bought_all"] += left
             t["cost_all"] += left * o["price"]
@@ -446,7 +453,7 @@ def _minutes(clock: str) -> int:
     return int(clock[:2]) * 60 + int(clock[3:])
 
 
-def _groups(t: dict) -> dict[str, str]:
+def groups(t: dict) -> dict[str, str]:
     place = _place(t["symbol"])
     zone, opens, closes = broker.HOURS[place] if place else (HOME, "", "")
     at = datetime.fromtimestamp(t["opened"], ZoneInfo(zone) if place else HOME)
@@ -513,18 +520,43 @@ def _all(where: str) -> tuple[list[dict], dict[str, float]]:
             t["setup"] = n["setup"] or None
         t["net_own"] = round(t["gross"] * t["size"] - t["fees"], 6)  # so that breaking even is exactly zero
         t["cost"] = t["cost_all"] * t["size"]
+        t["own_verdict"] = (n or {}).get("verdict")
         t["qty"], t["entry"], t["exit"] = t["bought_all"], t["cost_all"] / t["bought_all"], t["out"] / t["sold"] if t["sold"] else None
     return trades, missing
 
 
-def report(where: str | None = None, days: int | None = None) -> dict:
+def finished(where: str) -> list[dict]:
+    return [t for t in _all(where)[0] if t["closed"]]
+
+
+def _habits(done: list[dict]) -> None:
+    """Adds how each trade was entered: on the chart, and in relation to the trades before it."""
+    measures.attach(done)
+    losses, sizes = [t["closed"] for t in done if t["net_own"] < 0], defaultdict(list)  # done is in order of closing
+    for t in sorted(done, key=lambda t: t["opened"]):
+        t["entry_names"] = measures.names(t["measured"])
+        n = bisect.bisect_right(losses, t["opened"])
+        if n and t["opened"] - losses[n - 1] < SOON:
+            t["entry_names"].append(AFTER_LOSS)
+        before = sizes[t["currency"]]
+        if len(before) >= 5 and t["cost"] > 2 * before[len(before) // 2]:
+            t["entry_names"].append(BIG)
+        bisect.insort(before, t["cost"])
+        if t["added_losing"]:
+            t["entry_names"].append(ADDED)
+
+
+def report(where: str | None = None, days: int | None = None, full: bool = False) -> dict:
+    """full keeps what the AI review needs about each trade."""
     counts = {**{k: 0 for k in WHERE}, **{r["env"]: r["n"] for r in db.rows("SELECT env, COUNT(*) AS n FROM journal_orders GROUP BY env")},
               "sim": db.row("SELECT COUNT(*) AS n FROM orders WHERE status='filled'")["n"]}
     where = where or next((k for k in WHERE if counts[k]), "real")
     if where not in WHERE:
         raise TraderError("Choose real, paper or sim.")
     trades, missing = _all(where)
-    done = sorted((t for t in trades if t["closed"] and (not days or t["closed"] >= db.now() - days * DAY)), key=lambda t: t["closed"])
+    done = sorted((t for t in trades if t["closed"]), key=lambda t: t["closed"])
+    _habits(done)
+    done = [t for t in done if not days or t["closed"] >= db.now() - days * DAY]
     still = [t for t in trades if not t["closed"]]
     used = {t["currency"] for t in done}
     currency = used.pop() if len(used) == 1 else "MYR"
@@ -533,33 +565,40 @@ def report(where: str | None = None, days: int | None = None) -> dict:
         t["net"] = t["net_own"] * (_rate(rates, t["currency"], t["closed"]) if used else 1)
     by = defaultdict(lambda: defaultdict(list))
     for t in done:
-        t["groups"] = _groups(t)
+        t["groups"] = groups(t)
         for k, v in t["groups"].items():
             by[k][v].append(t)
+        for v in t["entry_names"]:  # a trade can be in several of these
+            by["entry"][v].append(t)
     total, line = 0.0, []
     for t in done:
         total += t["net"]
         line.append({"time": t["closed"], "value": total})
-    breakdown = {k: sorted(({"name": name, **_sum(ts), **_against(ts, done)} for name, ts in groups.items()),
-                           key=(lambda g, order=ORDER.get(k): (order.index(g["name"]) if g["name"] in order else 99, g["name"])) if k in ORDER else (lambda g: -g["total"])) for k, groups in by.items()}
-    show = ("key", "symbol", "name", "currency", "direction", "opened", "closed", "setup", "auto", "note", "qty", "entry", "exit", "fees", "ended", "net")
+    breakdown = {k: sorted(({"name": name, **_sum(ts), **_against(ts, done)} for name, ts in found.items()),
+                           key=(lambda g, order=ORDER.get(k): (order.index(g["name"]) if g["name"] in order else 99, g["name"])) if k in ORDER else (lambda g: -g["total"])) for k, found in by.items()}
+    reviews = {x["key"]: x for x in db.rows("SELECT * FROM journal_reviews")}
+    for t in done:
+        x = reviews.get(t["key"])
+        t.update(reviewed=bool(x), verdict=t["own_verdict"] or (x["verdict"] if x else None), why=x["reason"] if x else None)
+        t["times_risk"] = t["net_own"] / (t["risk"] * t["size"]) if t["risk"] else None
+    show = ("key", "symbol", "name", "currency", "direction", "opened", "closed", "setup", "auto", "note", "qty", "entry", "exit", "fees", "ended", "net", "verdict", "own_verdict", "why", "reviewed", "measured", "entry_names", "times_risk") + (("groups",) if full else ())
     paid = _orders(where) if where == "real" else []
     return {"where": where, "counts": counts, "currency": currency, "converted": bool(used), "summary": _sum(done), "line": line, "breakdown": breakdown,
-            "standouts": [{"by": k, **g} for k in ("setup", "market", "time", "weekday", "held") for g in breakdown.get(k, []) if g["clear"] and g["name"] != NO_SETUP],
-            "trades": [{**{k: t[k] for k in show}, "own": t["net_own"], "return_percent": 100 * t["net_own"] / t["cost"] if t["cost"] else None,
-                        "times_risk": t["net_own"] / (t["risk"] * t["size"]) if t["risk"] else None} for t in reversed(done[-2000:])],
+            "standouts": [{"by": k, **g} for k in ("setup", "entry", "market", "time", "weekday", "held") for g in breakdown.get(k, []) if g["clear"] and g["name"] != NO_SETUP],
+            "trades": [{**{k: t[k] for k in show}, "own": t["net_own"], "return_percent": 100 * t["net_own"] / t["cost"] if t["cost"] else None} for t in reversed(done[-2000:])],
             "open": [{"key": t["key"], "symbol": t["symbol"], "held": t["held"], "currency": t["currency"], "taken": t["net_own"] if t["sold"] else None} for t in still],
             "missing": [{"symbol": k, "qty": v} for k, v in missing.items()], "no_fees": sum(1 for o in paid if o["fees"] is None),
             "setups": sorted({t["setup"] for t in trades if t["setup"]} | {n["setup"] for n in _notes().values() if n["setup"]}), "few": FEW,
             "sync": {**_state, "last": db.get_setting("journal_synced"), "on": broker.config()["on"], "auto": bool(db.get_setting("journal_auto"))}}
 
 
-def annotate(key: str, setup: str, note: str) -> dict:
+def annotate(key: str, setup: str, note: str, verdict: str | None = None) -> dict:
     """The user's own words about a trade. An empty setup is kept, so it also clears a name the app filled in."""
     table = {"m": "journal_orders", "s": "orders"}.get(key[:1])
     if not table or not key[1:].isdigit() or not db.row(f"SELECT 1 FROM {table} WHERE id=?", (int(key[1:]),)):
         raise TraderError("That trade isn't in the journal any more.")
-    db.run("INSERT INTO journal_notes VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET setup=excluded.setup, note=excluded.note, updated=excluded.updated", (key, setup.strip(), note.strip(), db.now()))
+    db.run("INSERT INTO journal_notes(key,setup,note,updated,verdict) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET setup=excluded.setup, note=excluded.note, updated=excluded.updated, verdict=excluded.verdict",
+           (key, setup.strip(), note.strip(), db.now(), verdict))
     return {"ok": True}
 
 
@@ -569,5 +608,5 @@ def brief(where: str | None = None, days: int | None = None) -> dict:
     small = ("name", "trades", "win_rate", "total", "average", "few", "clear")
     tidy = lambda d: {k: round(v, 2) if isinstance(v, float) else v for k, v in d.items()}  # noqa: E731
     return {"kind": WHERE[r["where"]], "currency": r["currency"], "summary": tidy(r["summary"]), "by": {k: [tidy({x: g[x] for x in small}) for g in v[:12]] for k, v in r["breakdown"].items()},
-            "latest": [tidy({k: t[k] for k in ("symbol", "direction", "setup", "note", "net", "return_percent")}) for t in r["trades"][:15]], "sales_without_a_buy_on_record": len(r["missing"]),
+            "latest": [tidy({k: t[k] for k in ("symbol", "direction", "setup", "note", "net", "return_percent", "verdict", "why")}) for t in r["trades"][:15]], "sales_without_a_buy_on_record": len(r["missing"]),
             "how_to_read": f"few means under {FEW} trades, too few to judge. clear means the group did better or worse than the user's other trades by more than luck easily explains."}

@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, market, news, notes, odds, options, paper, runs, strategies, study, suggestions
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, lessons, market, news, notes, odds, options, paper, runs, strategies, study, suggestions
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -302,6 +302,13 @@ class GetJournal(Strict):
     days: int | None = Field(None, ge=1, le=3650, description="Only trades finished in this many days. Leave out for all")
 
 
+class CheckMyHistory(Strict):
+    """How the user did with trades like the one you are about to suggest: same market, time of day, symbol and kind of entry, plus the lessons from
+    their own trades. Call it before you suggest a trade."""
+    symbol: str
+    direction: Literal["long", "short"]
+
+
 class ListMoomooStrategies(Strict):
     """List the strategies that watch the user's Moomoo accounts, what they hold, how they did, and today's result against the daily loss limit."""
 
@@ -536,6 +543,7 @@ TOOLS = {
     "list_notes": (ListNotes, list_notes),
     "get_moomoo_accounts": (GetMoomoo, lambda a, e: [broker.account(x["id"]) for x in broker.status()["accounts"]] or _no_moomoo()),
     "get_journal": (GetJournal, lambda a, e: journal.brief(a.kind, a.days)),
+    "check_my_history": (CheckMyHistory, lambda a, e: lessons.check(a.symbol, a.direction)),
     "list_moomoo_strategies": (ListMoomooStrategies, lambda a, e: {"strategies": [{k: x[k] for k in ("id", "name", "symbol", "interval", "label", "budget", "currency", "active", "held", "result", "message")}
                                                                                   for x in runs.listing()[:30]], "today_in_ringgit": runs.day()}),
     "start_moomoo_strategy": (StartMoomooStrategy, start_moomoo_strategy),
@@ -557,6 +565,8 @@ BRAIN = {"get_market_brief", "list_brain_tables", "ask_brain"}
 
 def definitions() -> list[dict]:
     hidden = set() if brain.ready() else BRAIN  # tools that can't work would only cost tokens
+    if not lessons.any_trades():
+        hidden = hidden | {"check_my_history", "get_journal"}
     return [{"name": n, "description": m.__doc__, "schema": m.model_json_schema()} for n, (m, _) in TOOLS.items() if n not in hidden]
 
 

@@ -187,6 +187,12 @@ desktop app. Using both is fine, because Trader recognises orders it already has
   your other trades by more than luck easily explains.
 - A sale without a buy on record is left out and listed at the bottom. Import an older file to add the buy.
 - An option that ran out counts at what it was worth on its last day, worked out from the share's price.
+- **Review my trades** has your AI judge each finished trade as good, mixed or bad, by the decision and not only the result, and write a few lessons. Trader
+  measures the chart itself: the trend and the last move when you entered, how far the price went for and against you, and what came after. Each lesson shows
+  the trades it rests on, and is marked as an early hint while it could still be luck. Remove a lesson and it won't come back, or add your own.
+- Before the assistant suggests a trade, it checks how you did with trades like it, and your lessons. The news review sees the lessons from real money too.
+- A review looks at up to 40 new trades at a time and counts towards the daily limit under **Ideas and news, Highlights**. Roughly 5 to 25 US cents on Claude Opus 5.6,
+  estimated from the size of the request and the prices in December 2026.
 - Orders stay on your computer. If you ask the assistant about your trading, a summary goes to your AI provider.
 - **Reading a Moomoo file and history hasn't been tried with a real account yet.** Compare the first totals with the Moomoo app.
 

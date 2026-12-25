@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS journal_orders(
   currency TEXT NOT NULL, side TEXT NOT NULL, short INTEGER NOT NULL DEFAULT 0, qty REAL NOT NULL, price REAL NOT NULL, fees REAL, time REAL NOT NULL,
   setup TEXT, stop REAL, UNIQUE(env, source, ref));
 CREATE TABLE IF NOT EXISTS journal_notes(key TEXT PRIMARY KEY, setup TEXT, note TEXT, updated REAL NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS journal_measures(key TEXT PRIMARY KEY, mark TEXT NOT NULL, data TEXT NOT NULL, final INTEGER NOT NULL, made REAL NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS journal_reviews(key TEXT PRIMARY KEY, env TEXT NOT NULL, verdict TEXT NOT NULL, reason TEXT NOT NULL, made REAL NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS lessons(
+  id INTEGER PRIMARY KEY, env TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, about TEXT, keys TEXT NOT NULL, origin TEXT NOT NULL,
+  created REAL NOT NULL, removed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS alerts(
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, symbol TEXT, name TEXT NOT NULL, spec TEXT NOT NULL, state TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, fired REAL, problem TEXT);
@@ -98,7 +103,7 @@ CREATE TABLE IF NOT EXISTS alert_events(
 """
 
 # Columns that tables made by an earlier version don't have yet.
-ADDED = {"runs": {"prices": "TEXT"}, "chats": {"setup": "TEXT"}, "ideas": {"origin": "TEXT NOT NULL DEFAULT 'chat'", "since_news": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
+ADDED = {"journal_notes": {"verdict": "TEXT"}, "runs": {"prices": "TEXT"}, "chats": {"setup": "TEXT"}, "ideas": {"origin": "TEXT NOT NULL DEFAULT 'chat'", "since_news": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
          "tickets": {"stop_n": "INTEGER NOT NULL DEFAULT 0", "run_id": "INTEGER", "bar": "REAL", "watch_stop": "REAL", "target": "REAL", "why": "TEXT", "expires": "REAL",
                      "multiplier": "REAL NOT NULL DEFAULT 1"}}
 

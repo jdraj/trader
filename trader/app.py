@@ -13,8 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, live, market, news, notes, odds, options, paper, research, runs, strategies, suggestions, world
-from .ai import chat, review, spend
+from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, research, runs, strategies, suggestions, world
+from .ai import chat, coach, review, spend
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
 
@@ -102,11 +102,41 @@ class JournalNote(BaseModel):
     key: str = Field(max_length=20)
     setup: str = Field("", max_length=60)
     note: str = Field("", max_length=2000)
+    verdict: Literal["good", "mixed", "bad"] | None = None
+
+
+class LessonBody(BaseModel):
+    where: Literal["real", "paper", "sim"]
+    kind: Literal["do", "avoid"]
+    text: str = Field(min_length=3, max_length=180)
+
+
+class CoachBody(BaseModel):
+    provider: str
+    where: Literal["real", "paper", "sim"]
 
 
 @app.get("/api/journal")
 def trading_journal(where: Literal["real", "paper", "sim"] | None = None, days: int | None = Query(None, ge=1, le=36500)):
-    return journal.report(where, days)
+    r = journal.report(where, days)
+    return {**r, "lessons": lessons.listing(r["where"], r if not days else None), "reviewing": coach.running()}
+
+
+@app.post("/api/journal/review")
+def review_trades(b: CoachBody):
+    return coach.run(b.provider, b.where)
+
+
+@app.post("/api/journal/lessons")
+def add_lesson(b: LessonBody):
+    lessons.add(b.where, b.kind, b.text)
+    return {"ok": True}
+
+
+@app.delete("/api/journal/lessons/{lesson_id}")
+def remove_lesson(lesson_id: int):
+    lessons.remove(lesson_id)
+    return {"ok": True}
 
 
 @app.post("/api/journal/import")
@@ -127,7 +157,7 @@ def sync_orders():
 
 @app.put("/api/journal/note")
 def note_trade(b: JournalNote):
-    return journal.annotate(b.key, b.setup, b.note)
+    return journal.annotate(b.key, b.setup, b.note, b.verdict)
 
 
 # ---- Market ----
