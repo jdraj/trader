@@ -84,8 +84,9 @@ def orders(account_id: int, limit: int = 200) -> list[dict]:
 
 
 def _forget_notes(c, account_id: int) -> None:
-    """Order numbers can be used again after a reset, so journal notes about the old ones have to go."""
-    c.execute("DELETE FROM journal_notes WHERE key IN (SELECT 's' || id FROM orders WHERE account_id=?)", (account_id,))
+    """Order numbers can be used again after a reset, so what the journal knows about the old ones has to go."""
+    for table in ("journal_notes", "journal_reviews", "journal_measures"):
+        c.execute(f"DELETE FROM {table} WHERE key IN (SELECT 's' || id FROM orders WHERE account_id=?)", (account_id,))
 
 
 def reset_account(account_id: int) -> dict:

@@ -1,4 +1,4 @@
-"""Keeps the news reviews within the user's daily spending limit.
+"""Keeps the reviews of news and of trades within the user's daily spending limit.
 
 Before each request the most it could cost is set aside, and the reply is capped to what is left of the limit. Afterwards the
 real cost replaces it. Costs are worked out here from the tokens used, so the provider's own bill is what counts.
@@ -61,7 +61,7 @@ def ask(provider, model: str, system: str, definitions: list[dict], history: lis
     reading = size * into * 1.25 / 1e6
     fits = int((limit() - today() - reading) * 1e6 / out)
     if fits < ROOM:
-        raise LimitReached(f"The daily limit of ${limit():.2f} for news reviews has no room for this. Raise it, or wait until tomorrow.")
+        raise LimitReached(f"Your daily limit of ${limit():.2f} for AI reviews has no room for this. Raise it under Ideas and news, Highlights, or wait until tomorrow.")
     most = min(fits, MOST_OUTPUT)
     held = db.run("INSERT INTO ai_spend(time,model,input,output,cost) VALUES(?,?,?,?,?)", (db.now(), model, size, most, reading + most * out / 1e6))
     try:
