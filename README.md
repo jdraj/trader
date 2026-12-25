@@ -61,6 +61,8 @@ works without a key.
 - **Ideas and news** from news, science, forum and official feeds, Polymarket odds, and US fund and insider filings. The
   assistant can turn them into trade ideas with evidence, a stop loss and a target. The app then tracks how each one did
   against the US market.
+- **News highlights**: a cheap AI model picks the few stories that matter, and a stronger one studies the best for a trade idea. By itself every
+  1, 3 or 6 hours if you like, with a notification and a daily spending limit. See [how it works and what it costs](#news-highlights).
 - **Notes** on what the news means for each stock or other item: looks good, better avoided, or worth watching. Each note links to
   its stories and shows how the price moved afterwards.
 - **Moomoo** accounts, positions and orders. You or the assistant can write an order, and only you can approve it.
@@ -86,6 +88,21 @@ March low to the June high".
 - Cost: roughly 4 to 9 US cents on Claude Opus 5.6 and half that on Sonnet 5.6. That is an estimate from the size of the request and the prices in December
   2026. The number of tokens used is shown under each reply. Follow-up questions cost more, because they send all of the assistant's tools.
 - Levels, trend lines and Fibonacci numbers show where other traders look. They don't predict the price.
+
+## News highlights
+
+Open **Ideas and news, Highlights** and click **Review now**, or choose how often Trader should do it by itself while it's running.
+
+- A cheap model (Claude Haiku 5.5, or a small Gemini) reads up to 250 new headlines and picks at most six. The model you chose for the assistant then studies
+  up to three of those, and ends with a trade idea, a note, or nothing. You can change both models in Settings.
+- Trader refuses an idea without a source, a stop loss and a target, one that rests on forum posts alone, and one where the price has already moved half
+  of the way to the target or far more than on a normal day. If the market hasn't traded since the news, the idea says so.
+- Ideas never become orders by themselves. Under **Ideas** you can see how the ones from news reviews did. Judge that record before you
+  put real money behind them, because news is often in the price within minutes.
+- Cost: roughly 5 to 10 US cents for each story studied on Claude Opus 5.6, about half that on Sonnet 5.6, and under 2 cents for the filter. That is an
+  estimate from the size of the requests and the prices in December 2026.
+- The daily limit starts at 0.50 US dollars. Trader works out the cost from the tokens used, and stops before a request that could go over. If a model declines
+  a request and another one takes over, that one can go slightly over. Set a limit with your AI provider too if you want a guarantee.
 
 ## Good to know about company figures
 

@@ -28,7 +28,7 @@ interface State {
   grid: Grid; cells: Cell[]; cell: number; linked: boolean; bottomOpen: boolean; layouts: Layout[];
   shownTrades: { symbol: string; interval: string; name: string; trades: Trade[] } | null;
   accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
-  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: false | "open" | "add"; watch: Watched[] | null; ordersTurn: number; ideasTurn: number; notesTurn: number;
+  backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: false | "open" | "add"; watch: Watched[] | null; ordersTurn: number; ideasTurn: number; notesTurn: number; newsTab: "highlights" | "ideas" | "notes" | "news" | "odds" | "money";
   moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo"; moomooTab: "positions" | "orders" | "app" | "runs"; busy: Busy | null;
   marketTab: "world" | "us" | "bursa" | "economy"; screen: Screen; figures: Figure[];
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
@@ -50,7 +50,7 @@ export const useApp = create<State>((set, get) => ({
   studies: saved("studies", [{ name: "ema", params: { length: 20, source: "close" } }, { name: "rsi", params: { length: 14, source: "close" } }]),
   drawings: Object.fromEntries(Object.entries(saved<Record<string, OldDrawings | Shape[]>>("drawings", {})).map(([k, v]) => [k, upgrade(v)])),
   grid: saved("grid", "1"), cells: saved("cells", []), cell: saved("cell", 0), linked: saved("linked", false), bottomOpen: saved("bottomOpen", true), layouts: saved("layouts", []), aiLevels: {}, shownTrades: null,
-  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, watch: null, ordersTurn: 0, ideasTurn: 0, notesTurn: 0, pendingOrder: null,
+  accounts: [], accountId: saved("accountId", null), strategies: [], strategyId: null, catalog: [], ai: [], backtests: {}, toasts: [], searchOpen: false, watch: null, ordersTurn: 0, ideasTurn: 0, notesTurn: 0, newsTab: "highlights", pendingOrder: null,
   marketTab: saved("marketTab", "world"), figures: [],
   screen: saved("screen", { market: "US", sector: "", shariah: false, all_shares: false, rules: [{ field: "revenue_growth", side: "min", value: 10 }, { field: "net_margin", side: "min", value: 10 }, { field: "pe", side: "max", value: 25 }] }),
   moomoo: null, moomooTurn: 0, brokerId: null, reviewing: null, accountsTab: "sim", moomooTab: "positions", busy: null,

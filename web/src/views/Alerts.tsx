@@ -6,7 +6,7 @@ import { attempt, useApp } from "../store";
 import type { AlertEvent, AlertSpec } from "../types";
 import { Button, Icon, Switch } from "../ui";
 
-const ICON: Record<string, string> = { price: "level", move: "markets", rules: "indicator", news: "news", order: "warn" };
+const ICON: Record<string, string> = { price: "level", move: "markets", rules: "indicator", news: "news", order: "warn", highlights: "news" };
 
 export default function Alerts() {
   const s = useApp(), [busy, setBusy] = useState(0);
@@ -26,7 +26,7 @@ export default function Alerts() {
             <Switch label={`${a.text}, on or off`} on={a.active} onChange={(on) => busy !== a.id && act(a.id, () => api(`alerts/${a.id}/on`, "PUT", { on }))} />
             <Button small onClick={() => s.set({ alerting: { symbol: a.symbol ?? s.symbol, alert: a } })}>Edit</Button><Button small kind="ghost" icon="trash" aria-label={`Delete alert: ${a.text}`} onClick={() => act(a.id, () => api(`alerts/${a.id}`, "DELETE"), "Alert deleted")} /></li>)}</ul>}</section>
       <section className="panel" aria-label="What happened"><header className="row between"><h2 className="pad-title">What happened</h2>{!!list?.length && <Button small kind="ghost" onClick={() => attempt(async () => { await api("alerts/events", "DELETE"); reload(); })}>Clear</Button>}</header>
-        {!list?.length ? <p className="empty">Alerts that go off are listed here.</p> : <ul className="alert-list events">{list.map((e) => <li key={e.id}><Icon name={ICON[e.kind] ?? "bell"} /><div><b>{e.title}</b><span>{e.text}</span><small>{when(e.created)}{e.url && <>, <a href={e.url} target="_blank" rel="noopener noreferrer">open the story</a></>}</small></div>{(e.kind === "order" || (e.symbol && e.kind !== "news")) && <Button small onClick={() => openEvent(e)}>{e.kind === "order" ? "Review" : "Chart"}</Button>}</li>)}</ul>}</section>
+        {!list?.length ? <p className="empty">Alerts that go off are listed here.</p> : <ul className="alert-list events">{list.map((e) => <li key={e.id}><Icon name={ICON[e.kind] ?? "bell"} /><div><b>{e.title}</b><span>{e.text}</span><small>{when(e.created)}{e.url && <>, <a href={e.url} target="_blank" rel="noopener noreferrer">open the story</a></>}</small></div>{(e.kind === "order" || e.kind === "highlights" || (e.symbol && e.kind !== "news")) && <Button small onClick={() => openEvent(e)}>{e.kind === "order" ? "Review" : e.kind === "highlights" ? "Read" : "Chart"}</Button>}</li>)}</ul>}</section>
     </div>
     <p className="muted">{window.desktop ? "Alerts work while Trader is running, also when its window is closed. They pause when you quit it or the computer sleeps. You can change this in Settings." : "Alerts work while Trader is running. They show up in this page."}</p></div>;
 }

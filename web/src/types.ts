@@ -44,7 +44,7 @@ export interface Automation { id: number; account_id: number; strategy_id: numbe
 export type AlertSpec = { kind: "price"; side: "above" | "below"; value: number } | { kind: "move"; percent: number } | { kind: "rules"; interval: string; rules: Group; wait_for_close: boolean } | { kind: "news"; words: string };
 export interface Alert { id: number; symbol: string | null; name: string; spec: AlertSpec; text: string; active: boolean; created: number; fired: number | null; problem: string | null; waiting: string | null }
 export interface AlertEvent { id: number; alert_id: number | null; kind: string; symbol: string | null; title: string; text: string; url: string | null; created: number; ticket_id: number | null }
-export interface AiProvider { id: string; label: string; stored_in: string | null; model: string | null }
+export interface AiProvider { id: string; label: string; stored_in: string | null; model: string | null; filter: string | null }
 export interface Level { price: number; label: string }
 export type ShapeKind = "level" | "trend" | "ray" | "channel" | "box" | "fib" | "vertical" | "text" | "measure";
 export interface ShapePoint { t: number; p: number }
@@ -59,9 +59,12 @@ export interface Odds { id: string; title: string; topic: string; url: string; v
 export interface Idea {
   id: number; symbol: string; name: string; currency: string; direction: "long" | "short"; title: string; thesis: string; risk: string; horizon: string; strength: "weak" | "fair" | "strong";
   price: number; stop: number; target: number; created: number; evidence: { title: string; url?: string; publisher?: string }[];
-  status: "open" | "target" | "stopped"; last: number | null; result: number | null; market: number | null; ended: string | null; error?: string;
+  status: "open" | "target" | "stopped"; last: number | null; result: number | null; market: number | null; ended: string | null; error?: string; origin: "chat" | "news"; since_news: string | null;
 }
-export interface IdeaList { ideas: Idea[]; record: { count: number; open: number; target: number; stopped: number; average: number | null; against_market: number | null } }
+export interface IdeaRecord { count: number; open: number; target: number; stopped: number; average: number | null; against_market: number | null }
+export interface IdeaList { ideas: Idea[]; record: IdeaRecord; news_record: IdeaRecord }
+export interface Highlight { id: number; review: number; title: string; why: string; symbols: string[]; strength: number; evidence: { title: string; url?: string; publisher?: string }[]; state: "listed" | "studying" | "idea" | "note" | "passed" | "limit" | "problem"; detail: string | null; idea_id: number | null }
+export interface Review { items: Highlight[]; reviewed: number | null; running: boolean; error: string | null; hours: number; spent: number; limit: number }
 export interface FundMove { name: string; option: string | null; traded: number; action: string; change: number | null; weight: number }
 export interface Fund { name: string; period: string; previous: string; filed: string; url: string; total: number; positions: number; moves: FundMove[]; top: { name: string; option: string | null; weight: number }[] }
 export interface Insiders { symbol: string; since: string; reports: number; more: boolean; trades: { name: string; role: string; side: "buy" | "sell"; date: string; shares: number; price: number; value: number; planned: boolean }[] }
@@ -69,7 +72,7 @@ export interface FilingsSetup { contact: string | null; funds: { id: string; nam
 export type NoteView = "good" | "avoid" | "watch";
 export interface NewsNote { id: number; view: NoteView; reason: string; created: number; evidence: { title: string; url?: string; publisher?: string }[] }
 export interface NoteGroup { key: string; symbol: string | null; name: string; view: NoteView; since: number; last: number | null; change: number | null; currency: string | null; notes: NewsNote[] }
-export interface NoteList { items: NoteGroup[]; averages: Record<NoteView, number | null>; reviewed: number | null; auto: boolean; error: string | null }
+export interface NoteList { items: NoteGroup[]; averages: Record<NoteView, number | null> }
 export interface BrainStatus { connected: boolean; stored_in: string | null; repo: string; ready: boolean; checking: boolean; updated: number | null; problems: Record<string, string>; message: string | null; tables: { name: string; rows: number; updated: number }[] }
 export interface MoomooAccount { id: string; real: boolean; shares: boolean; options: boolean; label: string; markets: string[]; currency: string }
 export interface MoomooStatus { on: boolean; port: number; real: boolean; real_options: boolean; largest: number; day_loss: number; connected: boolean; message: string | null; accounts: MoomooAccount[]; waiting: number }

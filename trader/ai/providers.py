@@ -25,11 +25,13 @@ class Turn:
     calls: list[ToolCall] = field(default_factory=list)
     stop: str = "done"  # done, tools, length, refused
     tokens: dict = field(default_factory=dict)
+    usage: list[dict] = field(default_factory=list)  # what each model that ran is billed for: model, input, cached, written, output
 
 
 class AnthropicProvider:
     label = "Anthropic"
     default_model = "claude-opus-5-6"
+    filter_model = "claude-haiku-5-5"
     # Models that can hand a declined request to another model within the same call.
     FALLBACK = ("claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5")
 
@@ -70,13 +72,14 @@ class AnthropicProvider:
             {"type": "tool_result", "tool_use_id": call.id, "is_error": bad, "content": json.dumps(result, default=str)}
             for call, result, bad in items]}
 
-    def stream(self, model: str, system: str, tools: list[dict], history: list[dict], must_call: bool = False) -> Iterator[str | Turn]:
+    def stream(self, model: str, system: str, tools: list[dict], history: list[dict], must_call: bool = False,
+               max_tokens: int = MAX_TOKENS) -> Iterator[str | Turn]:
         extra = {}  # must_call is left to the instructions: newer Claude models refuse requests that force a tool
         if model.startswith(self.FALLBACK) and model != "claude-sonnet-5":
             extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         try:
             with self.client.beta.messages.stream(
-                model=model, max_tokens=MAX_TOKENS, system=system, messages=history,
+                model=model, max_tokens=max_tokens, system=system, messages=history,
                 cache_control={"type": "ephemeral"},
                 tools=[{"name": t["name"], "description": t["description"], "input_schema": t["schema"]} for t in tools],
                 **extra,
@@ -84,13 +87,18 @@ class AnthropicProvider:
                 yield from stream.text_stream
                 final = stream.get_final_message()
         except self.sdk.APIError as e:
-            raise self._explain(e) from e
+            problem = self._explain(e)
+            problem.unbilled = getattr(e, "status_code", 0) >= 400  # not when the connection broke halfway
+            raise problem from e
         stop = {"tool_use": "tools", "max_tokens": "length", "model_context_window_exceeded": "length",
                 "refusal": "refused"}.get(final.stop_reason, "done")
         content = [b.model_dump(mode="json", exclude_unset=True, by_alias=True) for b in final.content]
         for block in content:
             block.pop("parsed_output", None)  # added by the SDK, not accepted back
+        ran = final.usage.iterations or [final.usage]  # more than one when another model took over a declined request
         yield Turn(
+            usage=[{"model": getattr(x, "model", None) or model, "input": x.input_tokens, "cached": x.cache_read_input_tokens or 0,
+                    "written": x.cache_creation_input_tokens or 0, "output": x.output_tokens} for x in ran],
             message={"role": "assistant", "content": content},
             calls=[ToolCall(b.id, b.name, dict(b.input)) for b in final.content if b.type == "tool_use"],
             stop=stop,
@@ -100,7 +108,7 @@ class AnthropicProvider:
 
 class GeminiProvider:
     label = "Google Gemini"
-    default_model = None  # chosen from the models the key can use
+    default_model = filter_model = None  # chosen from the models the key can use
 
     def __init__(self, key: str):
         from google import genai
@@ -123,7 +131,9 @@ class GeminiProvider:
         try:
             return fn()
         except self.errors.APIError as e:
-            raise self._explain(e) from e
+            problem = self._explain(e)
+            problem.unbilled = (getattr(e, "code", None) or 0) >= 400
+            raise problem from e
         except httpx.HTTPError as e:
             raise TraderError("Couldn't reach Gemini. Check your internet connection.") from e
 
@@ -150,11 +160,11 @@ class GeminiProvider:
             parts.append({"function_response": response})
         return {"role": "user", "parts": parts}
 
-    def stream(self, model, system, tools, history, must_call=False):
+    def stream(self, model, system, tools, history, must_call=False, max_tokens=MAX_TOKENS):
         t = self.types
         force = {"tool_config": t.ToolConfig(function_calling_config=t.FunctionCallingConfig(mode="ANY"))} if must_call else {}
         config = t.GenerateContentConfig(
-            system_instruction=system, max_output_tokens=MAX_TOKENS,
+            system_instruction=system, max_output_tokens=max_tokens,
             tools=[t.Tool(function_declarations=[
                 t.FunctionDeclaration(name=x["name"], description=x["description"], parameters_json_schema=x["schema"])
                 for x in tools])],
@@ -184,11 +194,13 @@ class GeminiProvider:
             raise TraderError("Gemini's reply was incomplete. Try again.")
         else:
             stop = "tools" if calls else "done"
+        read = (usage.prompt_token_count or 0) if usage else 0
+        wrote = ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)) if usage else 0
         yield Turn(
+            usage=[{"model": model, "input": read, "cached": 0, "written": 0, "output": wrote}],
             message=t.Content(role="model", parts=parts).model_dump(mode="json", exclude_none=True),
             calls=calls, stop=stop,
-            tokens={"input": (usage.prompt_token_count or 0) if usage else 0,
-                    "output": ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)) if usage else 0})
+            tokens={"input": read, "output": wrote})
 
 
 PROVIDERS = {"anthropic": AnthropicProvider, "gemini": GeminiProvider}

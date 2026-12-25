@@ -293,11 +293,11 @@ COMMON = set("about after again against amid among another back been before bein
              "reports said says shares since still stock stocks than that their them then there these they this today update video week what when where which while will with would year years your".split())
 
 
-def _words(title: str) -> set[str]:
+def words(title: str) -> set[str]:
     return {w.removesuffix("s") for w in re.findall(r"[a-z][a-z'-]{3,}|\d{2,}", title.lower().replace("’", "'")) if w not in COMMON}
 
 
-def _alike(a: set[str], b: set[str]) -> bool:
+def alike(a: set[str], b: set[str]) -> bool:
     return len(a & b) >= 3 and len(a & b) >= 0.5 * min(len(a), len(b))
 
 
@@ -311,14 +311,14 @@ CENTRAL_BANK = re.compile(r"\bFOMC statement\b|\bemergency\b.*\b(rate|lending|fa
 def major(stories: list[dict], seen: int) -> list[dict]:
     """New stories that at least three outlets report within half a day, and rate decisions from the US central bank."""
     now = db.now()
-    pool = [(n, _words(n["title"])) for n in stories if n["kind"] in ("markets", "world", "official", "company") and now - n["published"] < 12 * 3600]
+    pool = [(n, words(n["title"])) for n in stories if n["kind"] in ("markets", "world", "official", "company") and now - n["published"] < 12 * 3600]
     out = []
-    for n, words in pool:
+    for n, said in pool:
         if n["id"] <= seen:
             continue
-        outlets = {_outlet(m) for m, other in pool if m is n or _alike(words, other)}
+        outlets = {_outlet(m) for m, other in pool if m is n or alike(said, other)}
         if len(outlets) >= 3 or (n["kind"] == "official" and CENTRAL_BANK.search(n["title"])):
-            out.append({**n, "words": words, "outlets": len(outlets)})
+            out.append({**n, "words": said, "outlets": len(outlets)})
     return sorted(out, key=lambda n: -n["outlets"])
 
 
@@ -336,7 +336,7 @@ def _news(a: dict, spec: NewsAlert, state: dict) -> list[dict]:
     else:
         out = []
         for n in major(news.search(hours=12, limit=1500), state["seen"]):
-            if n["published"] < a["created"] or any(_alike(n["words"], set(t["words"])) for t in state["told"]):
+            if n["published"] < a["created"] or any(alike(n["words"], set(t["words"])) for t in state["told"]):
                 continue
             state["told"].append({"at": now, "words": sorted(n["words"])})
             if len(out) < 3:

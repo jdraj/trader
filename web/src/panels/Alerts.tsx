@@ -51,6 +51,7 @@ export function AlertEditor() {
 export function openEvent(e: Pick<AlertEvent, "kind" | "symbol" | "ticket_id">) {
   const s = useApp.getState();
   if (e.kind === "order") s.set({ view: "accounts", accountsTab: "moomoo", ...(e.ticket_id && { reviewing: e.ticket_id }) });
+  else if (e.kind === "highlights") s.set({ view: "news", newsTab: "highlights" });
   else if (e.kind === "news" || !e.symbol) s.set({ view: "alerts" });
   else s.set({ symbol: e.symbol, view: "chart" });
 }
