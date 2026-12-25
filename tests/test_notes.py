@@ -25,9 +25,6 @@ def use(tool, i="a", /, **kw):
     return {"type": "tool_use", "id": i, "name": tool, "input": kw}
 
 
-NOTE = dict(symbol="X", name="X", view="good", reason="Demand is up.")
-
-
 def test_notes_are_grouped_and_measured_from_when_the_view_began(prices):
     a, b = story("one"), story("two")
     notes.save("X", "X", "good", "r", [a], [])
@@ -43,19 +40,6 @@ def test_notes_are_grouped_and_measured_from_when_the_view_began(prices):
     for bad in ((["X", "X", "avoid", "turned", [a], []]), (["X", "X", "good", "r", [99], []]), (["X", "X", "good", "r", [], []])):
         with pytest.raises(TraderError):
             notes.save(*bad)
-
-
-def test_review_reads_new_headlines_once(server, prices):  # noqa: F811
-    keys.save("anthropic", "sk-ant-test-key")
-    n = story()
-    server.replies = [claude([use("save_note", **NOTE, news_ids=[n]), use("save_note", "b", **{**NOTE, "symbol": "Y"}, news_ids=[99])], "tool_use"),
-                      claude([use("save_note", **{**NOTE, "symbol": "Y"}, news_ids=[n]), use("finish", "b")], "tool_use")]
-    assert passes.review_news("anthropic") == 2
-    first = server.requests[0][2]
-    assert "Chip sales jump" in json.dumps(first["messages"]) and {t["name"] for t in first["tools"]} == {
-        "save_note", "read_story", "get_prices", "search_symbols", "finish"}
-    assert "no story 99" in json.dumps(server.requests[1][2]["messages"][-1])
-    assert passes.review_news("anthropic") == 0 and len(server.requests) == 2
 
 
 REPLY = "**Long X**. Stop 90, target 120."
@@ -81,21 +65,6 @@ def test_older_reply_can_be_saved(server, prices):  # noqa: F811
     assert chat.file_reply(chat_id, REPLY) == ["save_idea"] and chat.get(chat_id)["view"][1]["saved"]
     with pytest.raises(TraderError):
         chat.file_reply(chat_id, "hi")
-
-
-def test_automatic_review_waits_and_reports_problems(prices, monkeypatch):
-    calls = []
-
-    def review(p):
-        calls.append(p)
-        raise TraderError("Quota reached")
-    monkeypatch.setattr(passes, "review_news", review)
-    keys.save("gemini", "k" * 20)
-    passes.tick()
-    passes.set_auto(True, "gemini")
-    passes.tick()
-    passes.tick()
-    assert calls == ["gemini"] and notes.listing()["error"] == "Quota reached"
 
 
 @pytest.mark.parametrize("line", ["import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/')", "import subprocess; subprocess.run(['true'])",

@@ -1,15 +1,53 @@
 import { useMemo, useState } from "react";
 import { api, usePolled } from "../api";
-import { compact, percent, price, qty, signedPercent, tone, when } from "../format";
+import { compact, money, percent, price, qty, signedPercent, tone, when } from "../format";
 import { Assistant, ask, useAssistantBusy } from "../panels/Assistant";
 import { attempt, useApp } from "../store";
-import type { FilingsSetup, Fund, FundMove, Idea, IdeaList, Insiders, NoteGroup, NoteList, NoteView, Odds, Source, Story } from "../types";
-import { Button, Confirm, Field, Icon, Info, Modal, Note, Segmented, Select, Switch, Table, Tabs, TextInput } from "../ui";
+import type { FilingsSetup, Fund, FundMove, Highlight, Idea, IdeaList, Insiders, NoteGroup, NoteList, NoteView, Odds, Review, Source, Story } from "../types";
+import { Button, Confirm, Field, Icon, Info, Modal, Note, NumberInput, Segmented, Select, Switch, Table, Tabs, TextInput } from "../ui";
 
 const KINDS: [string, string][] = [["", "All news"], ["company", "Your watchlist"], ["markets", "Markets"], ["world", "World and politics"], ["science", "Science and tech"], ["official", "Official"], ["forum", "Forums"]];
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 const Out = ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
 const openChart = (symbol: string) => useApp.getState().set({ symbol, interval: "1d", view: "chart" });
+
+// ---- Highlights ----
+
+const OUTCOME: Record<Highlight["state"], string> = { listed: "", studying: "Being studied now.", idea: "Trade idea:", note: "Noted, no trade:", passed: "Studied, nothing to do:", limit: "Not studied, because the daily limit was reached.", problem: "The study didn't work:" };
+function HighlightRow({ h }: { h: Highlight }) {
+  const s = useApp();
+  return <li><div className="note-head"><h3>{h.title}</h3>{h.symbols.map((x) => <button key={x} type="button" className="chip pick" title={`Open the ${x} chart`} onClick={() => openChart(x)}>{x}</button>)}</div>
+    <p>{h.why}</p>
+    {h.state !== "listed" && <div className={`outcome ${h.state === "idea" ? "made" : ""}`}><p>{h.state === "studying" && <span className="spinner" />}<b>{OUTCOME[h.state]}</b> {h.detail}</p>{h.idea_id && <Button small onClick={() => s.set({ newsTab: "ideas" })}>See the idea</Button>}</div>}
+    <p className="sources-line">{h.evidence.map((e, n) => <span key={n}><Out href={e.url!}>{e.title}</Out> <small>{e.publisher}</small></span>)}</p></li>;
+}
+let reviewing = false; // kept while you look at another tab
+function Highlights() {
+  const s = useApp(), [busy, setBusy] = useState(reviewing), [limit, setLimit] = useState<number | null>(null), [editing, setEditing] = useState(false);
+  const { data, error, reload } = usePolled<Review>(() => api("review"), "review", 5000);
+  const [held, setHeld] = useState<Review>();
+  if (data && data !== held) setHeld(data);
+  const r = data ?? held, ai = s.ai.find((a) => a.stored_in);
+  const groups = useMemo(() => { const m = new Map<number, Highlight[]>(); r?.items.forEach((h) => m.set(h.review, [...(m.get(h.review) ?? []), h])); return [...m]; }, [r]);
+  const review = async () => {
+    reviewing = true; setBusy(true);
+    await attempt(async () => { const x = await api<{ highlights: number; ideas: number; notes: number }>("review", "POST", { provider: ai!.id }), n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+      s.toast(x.highlights ? `${n(x.highlights, "highlight")}, ${n(x.ideas, "trade idea")}, ${n(x.notes, "note")}` : "Nothing new worth highlighting"); });
+    reviewing = false; setBusy(false); reload(); useApp.setState((x) => ({ notesTurn: x.notesTurn + 1, ideasTurn: x.ideasTurn + 1 }));
+  };
+  const saveLimit = () => limit && attempt(async () => { await api("review/limit", "PUT", { dollars: limit }); setEditing(false); reload(); }, "Daily limit saved");
+  return <>
+    <section className="panel pad finder"><div><h2>The news that matters</h2><p className="muted">A cheap model reads every new headline and picks a few. A stronger one studies the best one to three, and saves a trade idea or a note. Ideas never become orders by themselves.{r?.reviewed && ` Last reviewed ${when(r.reviewed)}.`}</p></div>
+      <div className="row wrap"><Select label="Review the news automatically" value={String(r?.hours ?? 0)} onChange={(h) => ai ? attempt(async () => { await api("review/auto", "PUT", { hours: Number(h), provider: ai.id }); reload(); }) : s.toast("Add an AI key in Settings first.", true)} options={[["0", "Only when I ask"], ["1", "Every hour"], ["3", "Every 3 hours"], ["6", "Every 6 hours"]]} />
+        <Info about="automatic reviews">Works while Trader is running, and tells you with a notification when there are highlights. Reviewing more often finds news sooner and can cost more, up to your daily limit.</Info>
+        {ai ? <Button kind="primary" icon="spark" busy={busy || r?.running} onClick={review}>Review now</Button> : <Button kind="primary" onClick={() => s.set({ view: "settings" })}>Add an AI key</Button>}</div>
+      {r && <div className="budget">{editing ? <form className="row wrap" onSubmit={(e) => { e.preventDefault(); saveLimit(); }}><span className="muted">Daily limit for news reviews</span><NumberInput label="Daily limit in US dollars" value={limit} min={0.05} max={100} unit="USD" onChange={setLimit} /><Button small type="submit" kind="primary" disabled={!limit}>Save</Button><Button small onClick={() => setEditing(false)}>Cancel</Button></form>
+        : <><span className="muted">Spent today: <b>{money(r.spent, "USD", r.spent && r.spent < 0.1 ? 3 : 2)}</b> of {money(r.limit, "USD")} <Info about="the daily limit">Trader works this out from the tokens used and list prices, and stops before a request that could go over. Your provider's own bill is what counts. Questions you ask the assistant aren't included.</Info></span><div className="meter"><span style={{ width: `${Math.min(100, (100 * r.spent) / r.limit)}%` }} /></div><Button small kind="ghost" onClick={() => { setLimit(r.limit); setEditing(true); }}>Change limit</Button></>}</div>}</section>
+    {error && !r && <Note kind="bad">{error}</Note>}{r?.error && <Note>The last automatic review didn't work: {r.error}</Note>}
+    {groups.map(([at, items]) => <section key={at}><h3 className="day">{when(at)}</h3><ul className="panel notes">{items.map((h) => <HighlightRow key={h.id} h={h} />)}</ul></section>)}
+    {r && !r.items.length && <div className="empty tall"><Icon name="news" size={28} /><h3>No highlights yet</h3><p>Review the news to start, or let Trader do it every few hours. News is often in the price within minutes, so expect more notes than trade ideas.</p></div>}
+  </>;
+}
 
 // ---- Ideas ----
 
@@ -40,8 +78,9 @@ function IdeaCard({ idea: i, onDelete }: { idea: Idea; onDelete: () => void }) {
     <article className="panel pad idea">
       <header><div><h3>{i.title}</h3><p className="muted"><b>{i.symbol}</b> {i.name}</p></div>
         <div className="idea-result"><strong className={tone(i.result)}>{signedPercent(i.result, 1)}</strong><small>{i.status === "target" ? "Reached target" : i.status === "stopped" ? "Hit stop loss" : "So far"}</small></div></header>
-      <div className="row wrap"><span className="chip">{i.direction === "long" ? "Buy" : "Sell short"}</span><span className="chip">Over {i.horizon}</span><span className={`chip ${i.strength === "weak" ? "warn" : ""}`}>{i.strength === "strong" ? "Strong" : i.strength === "fair" ? "Fair" : "Weak"} evidence</span><span className="muted small">{when(i.created)}{i.market !== null && `, US market ${signedPercent(i.market, 1)} since`}</span></div>
+      <div className="row wrap"><span className="chip">{i.direction === "long" ? "Buy" : "Sell short"}</span><span className="chip">Over {i.horizon}</span><span className={`chip ${i.strength === "weak" ? "warn" : ""}`}>{i.strength === "strong" ? "Strong" : i.strength === "fair" ? "Fair" : "Weak"} evidence</span>{i.origin === "news" && <span className="chip">News review</span>}<span className="muted small">{when(i.created)}{i.market !== null && `, US market ${signedPercent(i.market, 1)} since`}</span></div>
       {i.error ? <Note>{i.error}</Note> : <IdeaTrack idea={i} />}
+      {i.since_news && <p className="small muted">When this was saved: {i.since_news}</p>}
       <p>{i.thesis}</p><p><b>Wrong if:</b> {i.risk}</p>
       <details className="fold"><summary>Evidence<span>{i.evidence.length}</span></summary><ul className="evidence">{i.evidence.map((e, n) => <li key={n}>{e.url ? <><Out href={e.url}>{e.title}</Out> <small>{e.publisher}</small></> : e.title}</li>)}</ul></details>
       <footer className="row wrap"><Button small icon="chart" onClick={show}>Show on chart</Button>{i.status === "open" && <Button small onClick={order}>Prepare simulated order</Button>}<Button small kind="ghost" icon="trash" aria-label={`Delete idea: ${i.title}`} onClick={onDelete} /></footer>
@@ -49,21 +88,23 @@ function IdeaCard({ idea: i, onDelete }: { idea: Idea; onDelete: () => void }) {
   );
 }
 function Ideas() {
+  const [from, setFrom] = useState<"all" | "news">("all");
   const s = useApp(), busy = useAssistantBusy(), [focus, setFocus] = useState<keyof typeof FOCUS>("all"), [del, setDel] = useState<Idea | null>(null);
   const { data, error, reload } = usePolled<IdeaList>(() => api("ideas"), `ideas|${s.ideasTurn}`, 60000);
   const [held, setHeld] = useState<IdeaList>();
   if (data && data !== held) setHeld(data);
-  const list = data ?? held, r = list?.record, ready = s.ai.some((a) => a.stored_in);
+  const list = data ?? held, mixed = !!list?.news_record.count && list.news_record.count < list.record.count, only = mixed && from === "news", r = only ? list?.news_record : list?.record, ready = s.ai.some((a) => a.stored_in);
   return <>
     <section className="panel pad finder"><div><h2>Find ideas in today's news</h2><p className="muted">The assistant reads the headlines, odds and prices, then saves the ideas it would defend. This uses your AI key.</p></div>
       <div className="row wrap"><Segmented small label="Where to look" value={focus} onChange={setFocus} options={[["all", "Everywhere"], ["watch", "My watchlist"], ["bursa", "Bursa Malaysia"]]} />
         {ready ? <Button kind="primary" icon="spark" busy={busy} onClick={() => findIdeas(focus)}>Find ideas</Button> : <Button kind="primary" onClick={() => s.set({ view: "settings" })}>Add an AI key</Button>}</div></section>
     {error && !list && <Note kind="bad">{error}</Note>}
+    {mixed && <div className="row wrap"><Segmented small label="Which ideas" value={from} onChange={setFrom} options={[["all", "All ideas"], ["news", "From news reviews"]]} /></div>}
     {!!r?.count && <div className="stats"><div className="stat"><span>Ideas so far</span><b>{r.count}</b><small>{r.open} still open</small></div>
       <div className="stat"><span>Reached target</span><b>{r.target}</b><small>{r.stopped} hit the stop loss</small></div>
       <div className="stat"><span>Average result</span><b className={tone(r.average)}>{signedPercent(r.average, 1)}</b><small>Before fees</small></div>
       <div className="stat"><span>Against the US market <Info about="this comparison">How much better or worse the average idea did than the S&P 500 fund SPY over the same days. Around 20 finished ideas is the least that starts to mean anything.</Info></span><b className={tone(r.against_market)}>{signedPercent(r.against_market, 1)}</b><small>Percentage points</small></div></div>}
-    {list?.ideas.map((i) => <IdeaCard key={i.id} idea={i} onDelete={() => setDel(i)} />)}
+    {list?.ideas.filter((i) => !only || i.origin === "news").map((i) => <IdeaCard key={i.id} idea={i} onDelete={() => setDel(i)} />)}
     {list && !list.ideas.length && <div className="empty tall"><Icon name="news" size={28} /><h3>No ideas yet</h3><p>Choose Find ideas above, or press Save ideas and notes under any reply from the assistant. Each idea shows its evidence, a stop loss and a target. The app then tracks how it turns out, so you can see whether the ideas are any good before trusting them.</p></div>}
     {del && <Confirm title="Delete this idea?" text="Its result will no longer count in the record above." action="Delete idea" onClose={() => setDel(null)} onYes={() => attempt(async () => { await api(`ideas/${del.id}`, "DELETE"); reload(); }, "Idea deleted")} />}
   </>;
@@ -83,27 +124,19 @@ function NoteRow({ g, reload }: { g: NoteGroup; reload: () => void }) {
     <p>{n.reason}</p><Evidence of={n} /><small className="muted">{when(n.created)}</small>
     {!!older.length && <details className="fold"><summary>Earlier notes<span>{older.length}</span></summary><ol className="note-history">{older.map((o) => <li key={o.id}><div className="note-head"><ViewChip view={o.view} /><small className="muted">{when(o.created)}</small><span className="grow" /><Button small kind="ghost" icon="trash" aria-label={`Delete note from ${when(o.created)}`} onClick={() => remove(o.id)} /></div><p>{o.reason}</p><Evidence of={o} /></li>)}</ol></details>}</li>;
 }
-let reviewing = false; // kept while you look at another tab
 function Notes() {
-  const s = useApp(), [busy, setBusy] = useState(reviewing), [view, setView] = useState<NoteView | "all">("all");
+  const s = useApp(), [view, setView] = useState<NoteView | "all">("all");
   const { data, error, reload } = usePolled<NoteList>(() => api("notes"), `notes|${s.notesTurn}`, 60000);
   const [held, setHeld] = useState<NoteList>();
   if (data && data !== held) setHeld(data);
-  const list = data ?? held, provider = s.ai.find((a) => a.stored_in)?.id, count = (v: NoteView) => list?.items.filter((i) => i.view === v).length ?? 0;
-  const review = async () => {
-    reviewing = true; setBusy(true);
-    await attempt(async () => { const r = await api<{ added: number }>("notes/review", "POST", { provider }); s.toast(r.added ? `Added ${r.added} ${r.added === 1 ? "note" : "notes"}` : "Nothing new worth noting"); });
-    reviewing = false; setBusy(false); useApp.setState((x) => ({ notesTurn: x.notesTurn + 1 }));
-  };
+  const list = data ?? held, count = (v: NoteView) => list?.items.filter((i) => i.view === v).length ?? 0;
   return <>
-    <section className="panel pad finder"><div><h2>What the news means for each investment</h2><p className="muted">The assistant reads new headlines and notes which stocks and other items look good, better avoided, or worth watching.{list?.reviewed && ` Last reviewed ${when(list.reviewed)}.`}</p></div>
-      <div className="row wrap"><span className="row small">Every 6 hours <Info about="automatic reviews">Reviews new headlines by itself while Trader is open. Each review uses your AI key.</Info><Switch label="Review the news every 6 hours" on={!!list?.auto} onChange={(on) => provider ? attempt(async () => { await api("notes/auto", "PUT", { on, provider }); reload(); }) : s.toast("Add an AI key in Settings first.", true)} /></span>
-        {provider ? <Button kind="primary" icon="spark" busy={busy} onClick={review}>Review the news</Button> : <Button kind="primary" onClick={() => s.set({ view: "settings" })}>Add an AI key</Button>}</div></section>
-    {error && !list && <Note kind="bad">{error}</Note>}{list?.error && <Note>The last automatic review didn't work: {list.error}</Note>}
+    <p className="muted">What the news means for each investment. The news review adds these, and so does the assistant.</p>
+    {error && !list && <Note kind="bad">{error}</Note>}
     {!!list?.items.length && <><div className="stats">{(["good", "avoid", "watch"] as const).map((v) => <div className="stat" key={v}><span>{VIEW[v][1]}</span><b>{count(v)}</b><small>{list.averages[v] === null ? "No prices yet" : <>Average move since: <span className={tone(Number(list.averages[v]?.toFixed(1)))}>{signedPercent(list.averages[v], 1)}</span></>}</small></div>)}</div>
       <div className="row wrap"><Segmented small label="Show notes" value={view} onChange={setView} options={[["all", "All"], ["good", "Good"], ["avoid", "Avoid"], ["watch", "Watch"]]} /></div>
       <ul className="panel notes">{list.items.filter((i) => view === "all" || i.view === view).map((g) => <NoteRow key={g.key} g={g} reload={reload} />)}</ul></>}
-    {list && !list.items.length && <div className="empty tall"><Icon name="news" size={28} /><h3>No notes yet</h3><p>Review the news to start. Each note links to its stories, and shows how the price moved afterwards so you can judge whether it was right.</p></div>}
+    {list && !list.items.length && <div className="empty tall"><Icon name="news" size={28} /><h3>No notes yet</h3><p>Review the news under Highlights to start. Each note links to its stories, and shows how the price moved afterwards so you can judge whether it was right.</p></div>}
   </>;
 }
 
@@ -211,13 +244,12 @@ function BigMoney() {
     {tab === "funds" ? <FundView id={fund} /> : pick ? <InsiderView symbol={pick} /> : <p className="empty">Add a US company to your watchlist to see its insiders.</p>}</>;
 }
 
-type Tab = "ideas" | "notes" | "news" | "odds" | "money";
 export default function News() {
-  const [tab, setTab] = useState<Tab>("ideas");
+  const tab = useApp((s) => s.newsTab), setTab = (newsTab: typeof tab) => useApp.setState({ newsTab });
   return (
     <div className="news-view">
-      <section className="news-main"><Tabs label="Ideas and news" value={tab} onChange={setTab} options={[["ideas", "Ideas"], ["notes", "Notes"], ["news", "News"], ["odds", "Betting odds"], ["money", "Big money"]]} />
-        <div className="news-body" key={tab}>{tab === "ideas" ? <Ideas /> : tab === "notes" ? <Notes /> : tab === "news" ? <Feed /> : tab === "odds" ? <OddsTab /> : <BigMoney />}</div></section>
+      <section className="news-main"><Tabs label="Ideas and news" value={tab} onChange={setTab} options={[["highlights", "Highlights"], ["ideas", "Ideas"], ["notes", "Notes"], ["news", "News"], ["odds", "Betting odds"], ["money", "Big money"]]} />
+        <div className="news-body" key={tab}>{tab === "highlights" ? <Highlights /> : tab === "ideas" ? <Ideas /> : tab === "notes" ? <Notes /> : tab === "news" ? <Feed /> : tab === "odds" ? <OddsTab /> : <BigMoney />}</div></section>
       <aside className="side-panel panel" aria-label="Assistant"><header className="pad-title"><h2>Assistant</h2></header>
         <Assistant ideas={["What are the three stories that matter most to markets today?", "How could today's political news affect my watchlist?", "Any science or tech breakthrough worth watching, and who benefits?", "How have your past ideas done?"]} /></aside>
     </div>

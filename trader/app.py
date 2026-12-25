@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, live, market, news, notes, odds, options, paper, research, runs, strategies, world
-from .ai import chat, passes
+from .ai import chat, review, spend
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
 
@@ -42,7 +42,7 @@ async def lifespan(_: FastAPI):
     seed()
     alerts.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick), automation.Worker(passes.tick), automation.Worker(brain.tick),
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick), automation.Worker(review.tick), automation.Worker(brain.tick),
                automation.Worker(alerts.tick, every=2), live.Feed()]
     for w in workers:
         w.start()
@@ -486,7 +486,11 @@ class ReviewBody(BaseModel):
 
 
 class AutoBody(ReviewBody):
-    on: bool
+    hours: int
+
+
+class LimitBody(BaseModel):
+    dollars: float = Field(ge=0.05, le=100, allow_inf_nan=False)
 
 
 @app.get("/api/notes")
@@ -494,15 +498,26 @@ def list_notes():
     return notes.listing()
 
 
-@app.post("/api/notes/review")
-def review_notes(b: ReviewBody):
-    return {"added": passes.review_news(b.provider)}
+@app.get("/api/review")
+def news_review():
+    return review.status()
 
 
-@app.put("/api/notes/auto")
-def auto_notes(b: AutoBody):
-    passes.set_auto(b.on, b.provider)
-    return {"ok": True}
+@app.post("/api/review")
+def review_news(b: ReviewBody):
+    return review.run(b.provider)
+
+
+@app.put("/api/review/auto")
+def auto_review(b: AutoBody):
+    review.set_auto(b.hours, b.provider)
+    return review.status()
+
+
+@app.put("/api/review/limit")
+def review_limit(b: LimitBody):
+    spend.set_limit(b.dollars)
+    return review.status()
 
 
 @app.delete("/api/notes/{note_id}")
@@ -647,7 +662,8 @@ class ChatBody(BaseModel):
 @app.get("/api/ai")
 def ai_status():
     return [{"id": p, "label": c.label, "stored_in": keys.where(p),
-             "model": db.get_setting(f"model_{p}") or c.default_model} for p, c in chat.PROVIDERS.items()]
+             "model": db.get_setting(f"model_{p}") or c.default_model,
+             "filter": db.get_setting(f"filter_{p}") or c.filter_model} for p, c in chat.PROVIDERS.items()]
 
 
 def _known(provider: str):
@@ -685,6 +701,13 @@ def list_models(provider: str):
 def set_model(provider: str, b: ModelBody):
     _known(provider)
     db.set_setting(f"model_{provider}", b.model)
+    return ai_status()
+
+
+@app.put("/api/ai/{provider}/filter")
+def set_filter_model(provider: str, b: ModelBody):
+    _known(provider)
+    db.set_setting(f"filter_{provider}", b.model)
     return ai_status()
 
 

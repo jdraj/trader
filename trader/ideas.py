@@ -8,7 +8,8 @@ BENCHMARK = "SPY"
 
 
 def save(symbol: str, direction: str, title: str, thesis: str, risk: str, horizon: str, strength: str,
-         stop: float, target: float, news_ids: list[int], other_evidence: list[str]) -> dict:
+         stop: float, target: float, news_ids: list[int], other_evidence: list[str], origin: str = "chat", since_news: str | None = None) -> dict:
+    """origin is chat, or news for ideas from the news review. since_news says what the price did after the story."""
     symbol = market.clean_symbol(symbol)
     if symbol.startswith("DEMO:"):
         raise TraderError("Demo prices are made up, so they can't have ideas.")
@@ -27,9 +28,9 @@ def save(symbol: str, direction: str, title: str, thesis: str, risk: str, horizo
     except TraderError:
         base = None
     new = db.run("INSERT INTO ideas(symbol,name,currency,direction,title,thesis,risk,horizon,strength,price,stop,target,benchmark,evidence,"
-                 "created,last_bar,check_bar,check_close) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 "created,last_bar,check_bar,check_close,origin,since_news) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                  (symbol, info.name, info.currency, direction, title, thesis, risk, horizon, strength, price, stop, target, base,
-                  json.dumps(evidence), db.now(), f"{frame.index[-1]:%Y-%m-%d}", f"{check.index[-1]:%Y-%m-%d}", float(check["close"].iloc[-1])))
+                  json.dumps(evidence), db.now(), f"{frame.index[-1]:%Y-%m-%d}", f"{check.index[-1]:%Y-%m-%d}", float(check["close"].iloc[-1]), origin, since_news))
     return get(new)
 
 
@@ -81,13 +82,16 @@ def get(idea_id: int) -> dict:
 def listing() -> dict:
     found = [{**r, "evidence": json.loads(r["evidence"]), **_track(r)}
              for r in db.rows("SELECT * FROM ideas ORDER BY created DESC LIMIT 100")]
+    return {"ideas": found, "record": _record(found), "news_record": _record([i for i in found if i["origin"] == "news"])}
+
+
+def _record(found: list[dict]) -> dict:
     known = [i for i in found if i["result"] is not None]
     against = [i["result"] - i["market"] for i in known if i["market"] is not None]
-    return {"ideas": found, "record": {
-        "count": len(found), "open": sum(i["status"] == "open" for i in found),
-        "target": sum(i["status"] == "target" for i in found), "stopped": sum(i["status"] == "stopped" for i in found),
-        "average": sum(i["result"] for i in known) / len(known) if known else None,
-        "against_market": sum(against) / len(against) if against else None}}
+    return {"count": len(found), "open": sum(i["status"] == "open" for i in found),
+            "target": sum(i["status"] == "target" for i in found), "stopped": sum(i["status"] == "stopped" for i in found),
+            "average": sum(i["result"] for i in known) / len(known) if known else None,
+            "against_market": sum(against) / len(against) if against else None}
 
 
 def delete(idea_id: int) -> None:

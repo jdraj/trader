@@ -72,16 +72,8 @@ def listing() -> dict:
     def average(view):
         known = [i["change"] for i in items if i["view"] == view and i["change"] is not None]
         return sum(known) / len(known) if known else None
-    auto = db.get_setting("notes_auto") or {}
-    return {"items": items, "averages": {v: average(v) for v in VIEWS}, "reviewed": db.get_setting("notes_at"),
-            "auto": bool(auto.get("on")), "error": db.get_setting("notes_error")}
+    return {"items": items, "averages": {v: average(v) for v in VIEWS}}
 
 
 def delete(note_id: int) -> None:
     db.run("DELETE FROM notes WHERE id=?", (note_id,))
-
-
-def fresh_stories(limit: int = 140) -> list[dict]:
-    """Stories collected since the last review, at most two days old."""
-    seen = db.get_setting("notes_seen") or 0
-    return [n for n in news.search(hours=48, limit=400) if n["id"] > seen][:limit]
