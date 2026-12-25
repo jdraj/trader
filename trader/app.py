@@ -7,13 +7,13 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, keys, live, market, news, notes, odds, options, paper, research, runs, strategies, world
+from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, live, market, news, notes, odds, options, paper, research, runs, strategies, world
 from .ai import chat, review, spend
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -42,7 +42,7 @@ async def lifespan(_: FastAPI):
     seed()
     alerts.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick), automation.Worker(review.tick), automation.Worker(brain.tick),
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick), automation.Worker(review.tick), automation.Worker(brain.tick), automation.Worker(journal.tick, every=60),
                automation.Worker(alerts.tick, every=2), live.Feed()]
     for w in workers:
         w.start()
@@ -89,6 +89,45 @@ def busy():
 @app.post("/api/stop-everything")
 def stop_everything():
     return runs.stop_everything()
+
+
+# ---- Journal ----
+
+class ImportBody(BaseModel):
+    text: str = Field(max_length=20_000_000)
+    where: Literal["real", "paper"]
+
+
+class JournalNote(BaseModel):
+    key: str = Field(max_length=20)
+    setup: str = Field("", max_length=60)
+    note: str = Field("", max_length=2000)
+
+
+@app.get("/api/journal")
+def trading_journal(where: Literal["real", "paper", "sim"] | None = None, days: int | None = Query(None, ge=1, le=36500)):
+    return journal.report(where, days)
+
+
+@app.post("/api/journal/import")
+def import_orders(b: ImportBody):
+    return journal.import_file(b.text, b.where)
+
+
+@app.delete("/api/journal/import")
+def remove_imported_orders(where: Literal["real", "paper"]):
+    return {"removed": journal.remove_imported(where)}
+
+
+@app.post("/api/journal/sync")
+def sync_orders():
+    journal.start_sync()
+    return {"ok": True}
+
+
+@app.put("/api/journal/note")
+def note_trade(b: JournalNote):
+    return journal.annotate(b.key, b.setup, b.note)
 
 
 # ---- Market ----

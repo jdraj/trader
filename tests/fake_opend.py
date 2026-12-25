@@ -7,7 +7,7 @@ import threading
 
 HEAD = "<1s1sI2B2I20s8s"
 NAMES = {1001: "InitConnect", 1002: "GetGlobalState", 1004: "KeepAlive", 2001: "Trd_GetAccList", 2008: "Trd_SubAccPush", 2101: "Trd_GetFunds",
-         2102: "Trd_GetPositionList", 2201: "Trd_GetOrderList", 2202: "Trd_PlaceOrder", 2205: "Trd_ModifyOrder", 2221: "Trd_GetHistoryOrderList",
+         2102: "Trd_GetPositionList", 2201: "Trd_GetOrderList", 2202: "Trd_PlaceOrder", 2205: "Trd_ModifyOrder", 2221: "Trd_GetHistoryOrderList", 2225: "Trd_GetOrderFee",
          3103: "Qot_RequestHistoryKL", 3203: "Qot_GetSecuritySnapshot"}
 PAPER, PAPER_OPTIONS, REAL = 111, 222, 18446744073709551000  # real ids don't fit in a JavaScript number
 STOP = 10
@@ -19,6 +19,7 @@ class FakeOpenD:
         self.common = common
         self.orders, self.positions, self.placed = [], [], []
         self.options, self.history, self.history_error = False, {}, None  # code: (time, price)
+        self.spans = []  # which days were asked for
         self.quotes, self.asked = {}, 0  # code: price now and at the close before
         self.locked, self.reject, self.lose_reply, self.fill = False, None, False, True
         self.server = socket.create_server(("127.0.0.1", 0))
@@ -126,6 +127,13 @@ class FakeOpenD:
             elif name in ("Trd_GetOrderList", "Trd_GetHistoryOrderList"):
                 wanted = list(q.filterConditions.orderIDExList)
                 s.orderList.extend(o for o, r in self.orders if r == real and (not wanted or o.orderIDEx in wanted))
+                if name == "Trd_GetHistoryOrderList":
+                    self.spans.append((q.filterConditions.beginTime, q.filterConditions.endTime))
+                    for o in [o for o in s.orderList if not q.filterConditions.beginTime <= o.createTime <= q.filterConditions.endTime]:
+                        s.orderList.remove(o)
+            elif name == "Trd_GetOrderFee":
+                for x in q.orderIdExList:
+                    s.orderFeeList.add(orderIDEx=x, feeAmount=1.5)
             elif name == "Trd_PlaceOrder":
                 if real and self.locked:
                     return self._error(rsp, "This account requires an unlock before trading")

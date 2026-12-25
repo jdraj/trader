@@ -115,3 +115,13 @@ export interface ScreenOptions { ready: boolean; markets: { name: string; sector
 export interface ScreenRule { field: string; side: "min" | "max"; value: number | null }
 export interface Screen { market: string; sector: string; shariah: boolean; all_shares: boolean; rules: ScreenRule[] }
 export interface ScreenRow { symbol: string; name: string; sector: string | null; [field: string]: number | string | null }
+export type JournalKind = "real" | "paper" | "sim";
+export type JournalBy = "setup" | "market" | "time" | "weekday" | "held" | "symbol" | "direction";
+export interface JournalSum { trades: number; wins: number; win_rate: number | null; total: number; average: number | null; average_win: number | null; average_loss: number | null; profit_factor: number | null; best: number | null; worst: number | null; few: boolean }
+export interface JournalGroup extends JournalSum { name: string; /** The average of the trades outside this group. */ others: number | null; /** It differs from those by more than luck easily explains. */ clear: boolean }
+export interface JournalTrade { key: string; symbol: string; name: string; currency: string; direction: "long" | "short"; opened: number; closed: number; setup: string | null; auto: string | null; note: string; qty: number; entry: number; exit: number; fees: number; ended: boolean; /** In the journal's currency. */ net: number; /** In the trade's own currency. */ own: number; return_percent: number | null; times_risk: number | null }
+export interface Journal {
+  where: JournalKind; counts: Record<JournalKind, number>; currency: string; converted: boolean; summary: JournalSum; line: Point[]; breakdown: Partial<Record<JournalBy, JournalGroup[]>>; standouts: (JournalGroup & { by: JournalBy })[];
+  trades: JournalTrade[]; open: { key: string; symbol: string; held: number; currency: string; taken: number | null }[]; missing: { symbol: string; qty: number }[]; no_fees: number; setups: string[]; few: number;
+  sync: { running: boolean; error: string | null; last: number | null; on: boolean; auto: boolean };
+}

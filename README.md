@@ -70,6 +70,7 @@ works without a key.
   Moomoo, on its paper account for options or with real money.
 - **Strategies on Moomoo**, on a paper account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or
   with the button on the notification. A daily loss limit stops them, and **Stop everything** does it at once.
+- **Journal** of your finished trades, showing which setups, markets and times of day make or lose you money. See [how it counts](#trading-journal).
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
   it writes can't run until you approve it.
 
@@ -169,6 +170,23 @@ Open a strategy, choose **Run it**, then **Moomoo**. Say which account, how much
   them and won't buy in that kind of account until the next day. It doesn't sell what they hold.
 - **Stop everything**, at the top of the window and in the menu of the icon next to the clock, stops all strategies, withdraws waiting orders and
   cancels buys that haven't filled. Shares and stop losses stay.
+
+## Trading journal
+
+Open **Journal** and click **Get my trades from Moomoo**, which needs OpenD, or **Import a file** with the order history you exported as CSV from Moomoo's
+desktop app. Using both is fine, because Trader recognises orders it already has. Simulated trades are there by themselves.
+
+- Real money, Moomoo's paper accounts and simulation are always kept apart.
+- A trade runs from the order that opens a position to the one that closes it. Buying and selling in parts counts as one trade, by average cost.
+- Results are after fees. Real accounts get their fees from Moomoo, and a file needs its fee columns.
+- When you traded in more than one currency, totals are in ringgit at the rate of the day each trade ended.
+- Trades of a strategy carry its name as their setup. For your own, click **Edit** and name the setup, using the same words each time.
+- Groups with fewer than 10 trades are faded, because luck decides those. "What stands out" lists groups that did better or worse than
+  your other trades by more than luck easily explains.
+- A sale without a buy on record is left out and listed at the bottom. Import an older file to add the buy.
+- An option that ran out counts at what it was worth on its last day, worked out from the share's price.
+- Orders stay on your computer. If you ask the assistant about your trading, a summary goes to your AI provider.
+- **Reading a Moomoo file and history hasn't been tried with a real account yet.** Compare the first totals with the Moomoo app.
 
 ## Connect the Brain
 

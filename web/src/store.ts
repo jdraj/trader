@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api } from "./api";
 import type { Account, Alert, AlertSpec, AiProvider, Backtest, Busy, CatalogItem, Cell, Figure, Grid, Layout, Level, MoomooStatus, Screen, Shape, ShapeKind, Strategy, Study, Trade } from "./types";
 
-export type View = "markets" | "company" | "screener" | "chart" | "options" | "news" | "strategies" | "alerts" | "accounts" | "settings";
+export type View = "markets" | "company" | "screener" | "chart" | "options" | "news" | "strategies" | "alerts" | "accounts" | "journal" | "settings";
 export type Mode = "none" | ShapeKind;
 export const CHARTS: Record<Grid, number> = { "1": 1, "2": 2, "2r": 2, "3": 3, "4": 4 };
 export const INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "Day"], ["1wk", "Week"]] as const;

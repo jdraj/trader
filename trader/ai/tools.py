@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, market, news, notes, odds, options, paper, runs, strategies, study
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, market, news, notes, odds, options, paper, runs, strategies, study
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -279,6 +279,13 @@ class ProposeOption(Strict):
     reason: str = Field(max_length=400, description="Why, and what would prove it wrong")
 
 
+class GetJournal(Strict):
+    """See how the user's own finished trades did, in total and by setup, market, time of day, weekday, holding time and symbol. Only when they ask about
+    their own trading. Say so when a group has too few trades to judge."""
+    kind: Literal["real", "paper", "sim"] | None = Field(None, description="Real money, Moomoo paper or simulation. Leave out for the one that has trades")
+    days: int | None = Field(None, ge=1, le=3650, description="Only trades finished in this many days. Leave out for all")
+
+
 class ListMoomooStrategies(Strict):
     """List the strategies that watch the user's Moomoo accounts, what they hold, how they did, and today's result against the daily loss limit."""
 
@@ -501,6 +508,7 @@ TOOLS = {
     "save_note": (SaveNote, save_note),
     "list_notes": (ListNotes, list_notes),
     "get_moomoo_accounts": (GetMoomoo, lambda a, e: [broker.account(x["id"]) for x in broker.status()["accounts"]] or _no_moomoo()),
+    "get_journal": (GetJournal, lambda a, e: journal.brief(a.kind, a.days)),
     "list_moomoo_strategies": (ListMoomooStrategies, lambda a, e: {"strategies": [{k: x[k] for k in ("id", "name", "symbol", "interval", "label", "budget", "currency", "active", "held", "result", "message")}
                                                                                   for x in runs.listing()[:30]], "today_in_ringgit": runs.day()}),
     "start_moomoo_strategy": (StartMoomooStrategy, start_moomoo_strategy),
