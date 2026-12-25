@@ -60,6 +60,20 @@ def test_ringgit_total_uses_the_rate_and_other_markets(prices):
     assert [o["symbol"] for o in r["open"]] == ["0700.HK"] and [g["name"] for g in r["breakdown"]["time"]] == ["First hour", "Last hour"]
 
 
+def test_times_with_milliseconds_find_a_rate(prices, monkeypatch):
+    """Moomoo sends milliseconds, and Yahoo's days come in whole seconds."""
+    whole = market.candles
+
+    def candles(symbol, interval):
+        frame, info = whole(symbol, interval)
+        frame.index = frame.index.as_unit("s")
+        return frame, info
+    monkeypatch.setattr(market, "candles", candles)
+    journal.import_file(HEAD + line("Buy", "1155", 100, 10, "2026-01-05 16:30:00.250", "MY", "MYR") + line("Sell", "1155", 100, 11, "2026-01-06 09:10:00.250", "MY", "MYR")
+                        + line("Buy", "AAPL", 1, 100, "2026-01-05 10:00:00.123") + line("Sell", "AAPL", 1, 112, "2026-01-05 11:00:00.456"), "real")
+    assert journal.report("real")["summary"]["total"] == pytest.approx(98 + 10 * 4)
+
+
 def test_selling_in_parts_is_one_trade_by_average_cost():
     def o(n, side, qty, price):
         return {"key": f"m{n}", "group": 0, "symbol": "AAPL", "name": "Apple", "currency": "USD", "side": side, "short": 0, "qty": qty, "price": price, "fees": 0, "time": n, "setup": None, "stop": 90 if n == 1 else None}
