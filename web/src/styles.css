@@ -110,6 +110,13 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .trades-done :is(th, td):last-child { position: sticky; right: 0; background: var(--panel); } .trades-done th:last-child { z-index: 2; }
 .journal-note { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; } .field textarea { width: 100%; min-height: 90px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); resize: vertical; }
 
+/* Portfolio */
+.portfolio-form { display: grid; gap: 16px; } .portfolio-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; } .portfolio-form .segmented { display: flex; } .portfolio-form .segmented button:not([aria-pressed="true"]) { background: var(--raised); } .portfolio-form textarea { min-height: 60px; } .portfolio-form .select { flex: none; } .levels dd { white-space: nowrap; }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; } .levels button { display: grid; gap: 8px; padding: 14px 16px; text-align: left; color: inherit; } .levels button:hover { border-color: var(--line-strong); } .levels button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); }
+.level-amount { display: flex; align-items: baseline; gap: 8px; } .level-amount strong { font: 700 24px var(--head); }
+.portfolio-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; } .portfolio-top section { display: grid; gap: 12px; align-content: start; } .dots { list-style: disc; padding-left: 18px; }
+.holding { display: grid; white-space: normal; min-width: 260px; } .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; } .portfolio-foot { padding-top: 10px; }
+
 /* Chart screen */
 .chart-view { display: grid; height: 100%; gap: 4px; padding: 0 4px 0 0; grid-template: "bar bar bar" auto "watch chart side" minmax(0, 1fr) "watch bottom side" 210px / 256px minmax(0, 1fr) 340px; }
 .chart-view.no-watch { grid-template: "bar bar" auto "chart side" minmax(0, 1fr) "bottom side" 210px / minmax(0, 1fr) 340px; } .chart-view.no-side { grid-template: "bar bar" auto "watch chart" minmax(0, 1fr) "watch bottom" 210px / 256px minmax(0, 1fr); } .chart-view.no-watch.no-side { grid-template: "bar" auto "chart" minmax(0, 1fr) "bottom" 210px / minmax(0, 1fr); }

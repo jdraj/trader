@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api } from "./api";
 import type { Account, Alert, AlertSpec, AiProvider, Backtest, Busy, CatalogItem, Cell, Figure, Grid, Layout, Level, MoomooStatus, Screen, Shape, ShapeKind, Strategy, Study, Trade } from "./types";
 
-export type View = "markets" | "company" | "screener" | "chart" | "options" | "news" | "strategies" | "alerts" | "accounts" | "journal" | "settings";
+export type View = "markets" | "company" | "screener" | "chart" | "options" | "news" | "strategies" | "portfolio" | "alerts" | "accounts" | "journal" | "settings";
 export type Mode = "none" | ShapeKind;
 export const CHARTS: Record<Grid, number> = { "1": 1, "2": 2, "2r": 2, "3": 3, "4": 4 };
 export const INTERVALS = [["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "Day"], ["1wk", "Week"]] as const;
@@ -31,7 +31,7 @@ interface State {
   backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: false | "open" | "add"; watch: Watched[] | null; ordersTurn: number; ideasTurn: number; notesTurn: number; newsTab: "highlights" | "ideas" | "notes" | "news" | "odds" | "money";
   moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo"; moomooTab: "positions" | "orders" | "app" | "runs"; busy: Busy | null;
   marketTab: "world" | "us" | "bursa" | "economy"; screen: Screen; figures: Figure[];
-  pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number; target: number } | null;
+  pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number | null; target: number | null; qty?: number } | null;
   pendingOption: { symbol: string; side: "buy" | "sell" } | null;
   alerts: Alert[] | null; alerting: { symbol: string; kind?: AlertSpec["kind"]; alert?: Alert } | null; unseen: number; eventsTurn: number;
   set: (p: Partial<State>) => void;

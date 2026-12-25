@@ -73,6 +73,7 @@ works without a key.
 - **Strategies on Moomoo**, on a Paper Trading account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or
   with the button on the notification. A daily loss limit stops them, and **Stop everything** does it at once.
 - **Journal** of your finished trades, showing which setups, markets and times of day make or lose you money. See [how it counts](#trading-journal).
+- **Portfolio** suggestions at a lower, medium and higher risk, with how much to put in each holding. See [how it works](#portfolio-suggestions).
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
   it writes can't run until you approve it.
 
@@ -195,6 +196,22 @@ desktop app. Using both is fine, because Trader recognises orders it already has
   estimated from the size of the request and the prices in December 2026.
 - Orders stay on your computer. If you ask the assistant about your trading, a summary goes to your AI provider.
 - **Reading a Moomoo file and history hasn't been tried with a real account yet.** Compare the first totals with the Moomoo app.
+
+## Portfolio suggestions
+
+Open **Portfolio** and enter your savings, when you will need the money and where you want to invest. You get three portfolios with the amount and quantity of each holding.
+
+- The assistant chooses the holdings and explains them. Trader calculates every amount from real prices, in your own currency. Without an AI key, it uses a
+  short list of broad funds, bonds and gold.
+- Each risk level has a set mix of bonds, shares, gold and coins. Within each kind, holdings that swing less get more. Past returns are shown, but don't decide the amounts.
+- **How much to invest:** if you enter your monthly spending, six months of it stays aside. If you enter the most you could lose in a bad year, Trader suggests an amount
+  that should stay within it. A bad year is about one in twenty by the last 5 years' swings, or the worst 12 months since the prices start, whichever is worse. Worse years can come.
+- Quantities are whole shares, and lots of 100 on Bursa Malaysia and in Singapore. Hong Kong lots are assumed, mostly 500 shares, unless Moomoo is connected.
+- Nothing is ordered by itself. **Buy** fills in the order form, and **Try it in simulation** buys it all with pretend money.
+- Past returns leave out coins, fees and taxes. The US keeps 30% of dividends paid to people in Malaysia, and may tax the estate of someone from abroad who owned more than
+  60,000 US dollars of US shares and funds.
+- Cost: roughly 10 to 25 US cents on Claude Opus 5.6, estimated from the size of the requests and the prices in December 2026. It counts towards the daily limit under
+  **Ideas and news, Highlights**.
 
 ## Connect the Brain
 

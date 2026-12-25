@@ -13,8 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, research, runs, strategies, suggestions, world
-from .ai import chat, coach, review, spend
+from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, portfolio, research, runs, strategies, suggestions, world
+from .ai import chat, coach, planner, review, spend
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
 
@@ -672,6 +672,44 @@ def moomoo_dismiss(ticket_id: int):
 @app.post("/api/moomoo/tickets/{ticket_id}/stop")
 def moomoo_retry_stop(ticket_id: int):
     return broker.retry_stop(ticket_id)
+
+
+# ---- Portfolio ----
+
+class PortfolioBody(BaseModel):
+    provider: str | None = None
+    ask: portfolio.Ask
+
+
+class LevelBody(BaseModel):
+    level: Literal["low", "medium", "high"]
+
+
+@app.get("/api/portfolio")
+def suggested_portfolio(id: int | None = None):
+    return {**planner.status(), "saved": portfolio.listing(), "current": portfolio.get(id)}
+
+
+@app.post("/api/portfolio")
+def suggest_portfolio(b: PortfolioBody):
+    planner.start(b.provider, b.ask)
+    return {"ok": True}
+
+
+@app.get("/api/portfolio/{portfolio_id}/since")
+def portfolio_since(portfolio_id: int):
+    return portfolio.since(portfolio_id)
+
+
+@app.post("/api/portfolio/{portfolio_id}/simulate")
+def simulate_portfolio(portfolio_id: int, b: LevelBody):
+    return portfolio.simulate(portfolio_id, b.level)
+
+
+@app.delete("/api/portfolio/{portfolio_id}")
+def delete_portfolio(portfolio_id: int):
+    portfolio.delete(portfolio_id)
+    return {"ok": True}
 
 
 # ---- Options ----

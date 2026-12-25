@@ -18,7 +18,8 @@ const Strategies = lazy(() => import("./views/Strategies"));
 const Research = { markets: lazy(() => import("./views/Markets")), company: lazy(() => import("./views/Company")), screener: lazy(() => import("./views/Screener")) };
 const Options = lazy(() => import("./views/Options"));
 const Journal = lazy(() => import("./views/Journal"));
-const NAV: [View, string][] = [["markets", "Markets"], ["chart", "Chart"], ["options", "Options"], ["company", "Company"], ["screener", "Screener"], ["news", "Ideas and news"], ["strategies", "Strategies"], ["alerts", "Alerts"], ["accounts", "Accounts"], ["journal", "Journal"], ["settings", "Settings"]];
+const Portfolio = lazy(() => import("./views/Portfolio"));
+const NAV: [View, string][] = [["markets", "Markets"], ["chart", "Chart"], ["options", "Options"], ["company", "Company"], ["screener", "Screener"], ["news", "Ideas and news"], ["strategies", "Strategies"], ["portfolio", "Portfolio"], ["alerts", "Alerts"], ["accounts", "Accounts"], ["journal", "Journal"], ["settings", "Settings"]];
 
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 5v22M22 5v22" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /><rect x="6.5" y="12" width="7" height="10" rx="2" fill="currentColor" /><rect x="18.5" y="9" width="7" height="10" rx="2" fill="var(--accent)" /></svg>
@@ -56,6 +57,7 @@ export default function App() {
         {(s.view === "markets" || s.view === "company" || s.view === "screener") && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Page /></Suspense>}
         {s.view === "strategies" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Strategies /></Suspense>}
         {s.view === "options" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Options /></Suspense>}
+        {s.view === "portfolio" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Portfolio /></Suspense>}
         {s.view === "news" && <News />}
         {s.view === "alerts" && <Alerts />}
         {s.view === "accounts" && <Accounts />}
