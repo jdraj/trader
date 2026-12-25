@@ -91,6 +91,16 @@ def test_claude_places_a_trade_and_history_is_replayed_unchanged(server):
     assert third[:3] == second and len(third) == 5
 
 
+def test_a_suggested_trade_stays_in_the_chat_as_a_card(server):
+    a = paper.create_account("Practice", "USD", 10_000)["id"]
+    keys.save("anthropic", "sk-ant-test-key")
+    trade = {"symbol": "DEMO:TREND", "side": "buy", "stop_loss": 0.01, "take_profit": 1e6, "reason": "Test"}
+    server.replies = [claude([{"type": "tool_use", "id": "t1", "name": "suggest_trade", "input": trade}], "tool_use"), claude([{"type": "text", "text": "Here it is."}], "end_turn")]
+    events = talk("suggest a trade", "anthropic")
+    card = next(e["card"] for e in events if e["type"] == "card")
+    assert chat.get(events[0]["id"])["view"][-1]["cards"] == [card] and not paper.orders(a)
+
+
 def test_gemini_tool_call_keeps_its_signature(server):
     keys.save("gemini", "gemini-test-key")
     db.set_setting("model_gemini", "gemini-test")
