@@ -5,14 +5,15 @@ import { api } from "../api";
 import { attempt, useApp } from "../store";
 import type { ShapeKind } from "../types";
 import { Button, Icon, Segmented } from "../ui";
+import { type Card, TradeCard } from "./TradeCard";
 
 interface Step { name: string; failed?: boolean; detail?: string | null; running?: boolean }
-interface Message { role: "you" | "ai"; text: string; steps?: Step[]; note?: string; error?: string; saved?: boolean; tokens?: { input: number; output: number } }
+interface Message { role: "you" | "ai"; text: string; steps?: Step[]; cards?: Card[]; note?: string; error?: string; saved?: boolean; tokens?: { input: number; output: number } }
 interface Chat { id: number; title: string; provider: string; updated: number }
 const STEP: Record<string, string> = {
   search_symbols: "Searched symbols", get_prices: "Read prices", update_chart: "Updated the chart", study_chart: "Measured the chart", draw_on_chart: "Drew on the chart", list_strategies: "Read your strategies", save_rule_strategy: "Saved a strategy",
   save_python_strategy: "Wrote a Python strategy", run_backtest: "Ran a backtest", list_simulation_accounts: "Checked accounts", create_simulation_account: "Created an account",
-  place_simulated_order: "Placed a simulated order", set_simulated_protection: "Set stop loss and take profit", close_simulated_position: "Closed a position", cancel_simulated_order: "Cancelled an order",
+  suggest_trade: "Prepared a trade for you", place_simulated_order: "Placed a simulated order", set_simulated_protection: "Set stop loss and take profit", close_simulated_position: "Closed a position", cancel_simulated_order: "Cancelled an order",
   search_news: "Searched the news", read_story: "Read a story", get_betting_odds: "Checked betting odds", get_fund_moves: "Checked a fund's filings", get_insider_trades: "Checked insider trades",
   save_idea: "Saved an idea", list_ideas: "Read your ideas", save_note: "Saved a note", list_notes: "Read your notes", file_reply: "Saved what the reply suggests", file_nothing: "Found no complete idea to save",
   get_journal: "Read your journal", check_my_history: "Checked how you did with trades like this",
@@ -41,6 +42,7 @@ function onEvent(e: any) {
     const steps = last().steps ?? [];
     patch({ steps: e.state === "running" ? [...steps, { name: e.name, running: true }] : [...steps.filter((x) => !x.running), { name: e.name, failed: e.failed, detail: e.detail }], ...(e.saved && { saved: true }) });
   }
+  if (e.type === "card") patch({ cards: [...(last().cards ?? []), e.card] });
   if (e.type === "chart") {
     const c = e.change, symbol = c.symbol ?? s.symbol;
     s.set({ symbol, interval: c.interval ?? s.interval, studies: c.indicators ?? s.studies });
@@ -125,7 +127,7 @@ export function Assistant({ ideas = IDEAS }: { ideas?: string[] }) {
   useEffect(() => { const f = () => render((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
   const ready = s.ai.filter((a) => a.stored_in);
   const provider = memory.provider ?? ready[0]?.id;
-  useEffect(() => { const box = end.current?.parentElement; if (box) box.scrollTop = box.scrollHeight; }, [memory.messages.length, last()?.text, last()?.steps?.length]);
+  useEffect(() => { const box = end.current?.parentElement; if (box) box.scrollTop = box.scrollHeight; }, [memory.messages.length, last()?.text, last()?.steps?.length, !!running]);
   useEffect(() => { if (area.current) { area.current.style.height = "auto"; area.current.style.height = `${Math.min(area.current.scrollHeight, 160)}px`; } }, [text]);
   const go = (t: string) => { if (t.trim() && !running && provider) { setText(""); send(t.trim(), provider); } };
   const fresh = () => { if (running) return; memory = { chatId: null, messages: [], provider: null }; setChats(null); push(); };
@@ -148,6 +150,7 @@ export function Assistant({ ideas = IDEAS }: { ideas?: string[] }) {
             <div key={i} className="ai">
               {!!m.steps?.length && <ul className="steps">{m.steps.map((x, n) => <li key={n} className={x.failed ? "failed" : ""} title={x.detail ?? undefined}>{x.running ? <span className="spinner" /> : <Icon name={x.failed ? "warn" : "check"} size={13} />}{STEP[x.name] ?? x.name}{x.failed && ": didn't work"}{x.name === "file_reply" && x.detail && `. ${x.detail}`}</li>)}</ul>}
               {m.text && <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> }}>{m.text}</Markdown>}
+              {!(running && i === memory.messages.length - 1) && m.cards?.map((c) => <TradeCard key={JSON.stringify(c)} card={c} />)}
               {running && i === memory.messages.length - 1 && !m.text && !m.steps?.some((x) => x.running) && <span className="thinking">Thinking</span>}
               {memory.chatId && !m.error && m.note !== "Stopped." && m.text.length > 150 && !(running && i === memory.messages.length - 1) && <SaveReply m={m} />}
               {m.tokens && <p className="tokens" title="What your AI provider charges for: what it read, and what it wrote including its thinking">{(m.tokens.input + m.tokens.output).toLocaleString("en-US")} tokens</p>}{m.note && <p className="muted">{m.note}</p>}{m.error && <p className="error" role="alert">{m.error}</p>}

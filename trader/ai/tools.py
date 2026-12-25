@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, lessons, market, news, notes, odds, options, paper, runs, strategies, study
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, lessons, market, news, notes, odds, options, paper, runs, strategies, study, suggestions
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -130,6 +130,22 @@ class PlaceOrder(Strict):
     price: float | None = Field(None, description="For limit and stop orders")
     stop_loss: float | None = Field(None, description="Price that closes the position at a loss")
     take_profit: float | None = Field(None, description="Price that closes the position at a profit")
+
+
+class SuggestTrade(Strict):
+    """Show a trade you suggest as a card under your reply, where the user can choose the account and size and place it with a click. Nothing is placed until they do.
+    Use it every time you suggest a specific trade in a share, fund, coin or currency, for simulation and Moomoo alike. At most 3 per reply."""
+    symbol: str
+    side: Literal["buy", "sell"] = Field(description="sell closes a holding, or goes short in simulation")
+    type: Literal["market", "limit", "stop"] = Field("market", description="stop enters once the price reaches a trigger, in simulation only")
+    price: float | None = Field(None, description="For limit and stop orders")
+    stop_loss: float | None = Field(None, description="Needed unless this sells something the user holds")
+    take_profit: float | None = Field(None, description="Give one unless this sells something the user holds")
+    risk_percent: float = Field(1, gt=0, le=100, description="Part of the account lost if the stop loss is hit. The app works out the quantity from it")
+    qty: float | None = Field(None, gt=0, description="Only if the user named a quantity")
+    simulation_account_id: int | None = Field(None, description="Only if the user named the account")
+    moomoo_account_id: str | None = Field(None, description="Only if the user asked for Moomoo. From get_moomoo_accounts")
+    reason: str = Field(max_length=300, description="Why, and what would prove it wrong, in one or two short sentences")
 
 
 class SetProtection(Strict):
@@ -270,7 +286,7 @@ class GetOptions(Strict):
 
 class ProposeOption(Strict):
     """Write an order to buy a call or put, or to sell one the user holds, in their Moomoo account. It is NOT sent: the user must approve it in the app first.
-    Only when they ask for a trade there."""
+    Only when they ask for or want a suggestion of an options trade. It shows as a card under your reply."""
     account_id: str = Field(description="One from get_moomoo_accounts whose `options` is true")
     contract: str = Field(description="The contract's symbol from get_options, e.g. AAPL270108C00300000")
     side: Literal["buy", "sell"]
@@ -423,8 +439,17 @@ def list_notes(a, emit):
     return [{**{k: i[k] for k in ("symbol", "name", "view", "change")}, "reason": i["notes"][0]["reason"]} for i in notes.listing()["items"]]
 
 
+def suggest_trade(a: SuggestTrade, emit):
+    s = suggestions.save(**a.model_dump())
+    emit({"type": "card", "card": {"suggestion": s["id"]}})
+    entry = s["price"] or s["seen"]
+    reward = abs(s["take_profit"] - entry) / abs(entry - s["stop_loss"]) if s["take_profit"] and s["stop_loss"] else None
+    return {"status": "shown to the user as a card, not placed", "price_now": s["seen"], "entry": entry, "gain_at_target_per_1_risked": _num(reward)}
+
+
 def propose_order(a: ProposeOrder, emit):
     t = broker.create(**a.model_dump(), source="ai")
+    emit({"type": "card", "card": {"ticket": t["id"]}})
     emit({"type": "refresh", "what": "moomoo"})
     return {"status": "waiting for the user's approval, not sent", **{k: t[k] for k in ("id", "symbol", "side", "type", "qty", "price", "stop_loss", "env")}}
 
@@ -433,6 +458,7 @@ def propose_option(a: ProposeOption, emit):
     symbol = market.clean_symbol(a.contract)
     c = options.contract(symbol)
     t = broker.create(a.account_id, symbol, a.side, "limit", a.contracts, a.price, reason=a.reason, source="ai")
+    emit({"type": "card", "card": {"ticket": t["id"]}})
     emit({"type": "refresh", "what": "moomoo"})
     return {"status": "waiting for the user's approval, not sent", "id": t["id"], "order": f"{a.side} {options.described(symbol, a.contracts)}", "price": t["price"], "env": t["env"],
             "total": t["price"] * t["qty"] * t["multiplier"], "currency": t["currency"], "bid": c["bid"], "ask": c["ask"]}
@@ -494,6 +520,7 @@ TOOLS = {
     "run_backtest": (RunBacktest, run_backtest),
     "list_simulation_accounts": (ListAccounts, list_accounts),
     "create_simulation_account": (CreateAccount, lambda a, e: _changed(paper.create_account(a.name, a.currency, a.cash), e)),
+    "suggest_trade": (SuggestTrade, suggest_trade),
     "place_simulated_order": (PlaceOrder, lambda a, e: _changed(paper.place(
         a.account_id, a.symbol, a.side, a.type, a.qty, a.price, a.stop_loss, a.take_profit, source="ai"), e)),
     "set_simulated_protection": (SetProtection, lambda a, e: _changed(paper.protect(

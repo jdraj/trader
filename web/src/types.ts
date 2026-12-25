@@ -89,6 +89,12 @@ export interface LiveTicket {
   filled: number; fill_price: number | null; stop_state: "waiting" | "sending" | "placed" | "failed" | "unclear" | "releasing" | "released" | "filled" | "gone" | null; stop_message: string | null;
   watch_stop: number | null; target: number | null; run_id: number | null; multiplier: number;
 }
+/** A trade the assistant suggested in the chat. `plan` holds the size and figures for one account at the price right now. */
+export interface Suggestion {
+  id: number; symbol: string; name: string; currency: string; side: "buy" | "sell"; type: "market" | "limit" | "stop"; price: number | null; seen: number; stop_loss: number | null; take_profit: number | null; reason: string; created: number;
+  can_place: boolean; order: (Order & { account_name: string }) | null; ticket: LiveTicket | null; accounts: { key: string; label: string; real: boolean }[];
+  plan: { account: string; price: number; entry: number; qty: number | null; holding: number; equity: number | null; problem: string | null; notes: string[] } | null;
+}
 export interface OptionSide { symbol: string; bid: number | null; ask: number | null; last: number | null; volume: number | null; open_interest: number | null; price: number | null; breakeven: number | null; iv: number | null; delta: number | null; theta: number | null; chance: number | null }
 export interface OptionChain {
   symbol: string; name: string; currency: string; price: number; expiry: string; days: number; years: number; rate: number; size: number; source: string; open: boolean; quoted: boolean;

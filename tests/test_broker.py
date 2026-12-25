@@ -171,7 +171,7 @@ def test_bad_orders(opend):
 def test_assistant_can_only_propose(opend):
     events = []
     result, bad = tools.call("propose_moomoo_order", {"account_id": PAPER, "symbol": "AAPL", "side": "buy", "qty": 4, "price": 100, "reason": "r"}, events.append)
-    assert not bad and "not sent" in result["status"] and events == [{"type": "refresh", "what": "moomoo"}] and not opend.placed
+    assert not bad and "not sent" in result["status"] and events == [{"type": "card", "card": {"ticket": result["id"]}}, {"type": "refresh", "what": "moomoo"}] and not opend.placed
     assert not [n for n in tools.TOOLS if "approve" in n]
 
 

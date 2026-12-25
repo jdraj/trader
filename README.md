@@ -66,6 +66,8 @@ works without a key.
 - **Notes** on what the news means for each stock or other item: looks good, better avoided, or worth watching. Each note links to
   its stories and shows how the price moved afterwards.
 - **Moomoo** accounts, positions and orders. You or the assistant can write an order, and only you can approve it.
+- **Place a suggested trade from the chat.** When the assistant suggests a trade, a card under its reply shows the stop loss, the target and a size that
+  risks 1% unless you say otherwise. Choose the account, click once to see the final figures and again to place it. Moomoo orders open the usual approval.
 - **Options** on US shares and funds: every call and put with its price, a chart of what you could gain or lose, and buying them through
   Moomoo, on its paper account for options or with real money.
 - **Strategies on Moomoo**, on a paper account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or

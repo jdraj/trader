@@ -12,9 +12,9 @@ import type { Draft } from "./Ticket";
 
 const Kind = ({ real }: { real: boolean }) => <span className={`money ${real ? "real" : ""}`}>{real ? "Real money" : "Paper"}</span>;
 const amount = (symbol: string, n: number) => (parseOption(symbol) ? `${contracts(n)} of ${named(symbol)}` : `${qty(n)} ${symbol}`);
-const line = (t: LiveTicket) => `${t.side === "buy" ? "Buy" : "Sell"} ${amount(t.symbol, t.qty)}`;
-const STATUS: Record<LiveTicket["status"], string> = { waiting: "Waiting for you", sending: "Sending", sent: "At Moomoo", filled: "Filled", cancelled: "Cancelled", failed: "Not accepted", unclear: "Unclear", dismissed: "Dismissed", expired: "Expired" };
-const STOP: Record<string, string> = { waiting: "goes in after the buy fills", sending: "being placed", placed: "in place at Moomoo", failed: "NOT in place", unclear: "unclear, check the Moomoo app", releasing: "being cancelled for a sale", released: "cancelled for a sale", filled: "sold these shares", gone: "NOT in place, cancelled at Moomoo" };
+export const line = (t: LiveTicket) => `${t.side === "buy" ? "Buy" : "Sell"} ${amount(t.symbol, t.qty)}`;
+export const STATUS: Record<LiveTicket["status"], string> = { waiting: "Waiting for you", sending: "Sending", sent: "At Moomoo", filled: "Filled", cancelled: "Cancelled", failed: "Not accepted", unclear: "Unclear", dismissed: "Dismissed", expired: "Expired" };
+export const STOP: Record<string, string> = { waiting: "goes in after the buy fills", sending: "being placed", placed: "in place at Moomoo", failed: "NOT in place", unclear: "unclear, check the Moomoo app", releasing: "being cancelled for a sale", released: "cancelled for a sale", filled: "sold these shares", gone: "NOT in place, cancelled at Moomoo" };
 
 /** Order form for a Moomoo account. It writes the order, and the review dialog sends it. */
 export function LiveOrder({ account, picker, instrument, last, draft, up }: { account: MoomooAccount; picker: ReactNode; instrument: Instrument; last: number; draft: Draft; up: (p: Partial<Draft>) => void }) {

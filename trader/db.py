@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS tickets(
   status TEXT NOT NULL DEFAULT 'waiting', message TEXT, sent REAL, order_id TEXT, filled REAL NOT NULL DEFAULT 0, fill_price REAL,
   stop_state TEXT, stop_order_id TEXT, stop_message TEXT, stop_tried REAL, stop_n INTEGER NOT NULL DEFAULT 0,
   run_id INTEGER, bar REAL, watch_stop REAL, target REAL, why TEXT, expires REAL, multiplier REAL NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS suggestions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, name TEXT NOT NULL, currency TEXT NOT NULL, side TEXT NOT NULL, type TEXT NOT NULL,
+  price REAL, seen REAL NOT NULL, stop_loss REAL, take_profit REAL, risk_percent REAL NOT NULL, qty REAL, account TEXT, reason TEXT NOT NULL,
+  created REAL NOT NULL, order_id INTEGER, ticket_id INTEGER);
 CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY, account TEXT NOT NULL, env TEXT NOT NULL, label TEXT NOT NULL, strategy_id INTEGER, name TEXT NOT NULL,
   spec TEXT NOT NULL, symbol TEXT NOT NULL, currency TEXT NOT NULL, interval TEXT NOT NULL, budget REAL NOT NULL,

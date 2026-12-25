@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, research, runs, strategies, world
+from . import alerts, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, research, runs, strategies, suggestions, world
 from .ai import chat, coach, review, spend
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -872,6 +872,22 @@ def get_chat(chat_id: int):
 def delete_chat(chat_id: int):
     db.run("DELETE FROM chats WHERE id=?", (chat_id,))
     return {"ok": True}
+
+
+class PlaceBody(BaseModel):
+    account: str
+    qty: float
+    seen: float = Field(gt=0)
+
+
+@app.get("/api/suggestions/{suggestion_id}")
+def suggestion(suggestion_id: int, account: str | None = None, prefer: str | None = None):
+    return suggestions.get(suggestion_id, account, prefer)
+
+
+@app.post("/api/suggestions/{suggestion_id}/place")
+def place_suggestion(suggestion_id: int, b: PlaceBody):
+    return suggestions.place(suggestion_id, b.account, b.qty, b.seen)
 
 
 class SaveBody(BaseModel):
