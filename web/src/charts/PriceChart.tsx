@@ -28,6 +28,18 @@ export function studyLabel(s: { name: string; params: Record<string, unknown> },
   return `${labels[s.name] ?? s.name}${nums.length ? ` ${nums.join(", ")}` : ""}`;
 }
 
+/** Lets what's in the price pane fade in from left to right, by moving a picture of the pane without it out of the way. Grid and scales stay still. */
+function sweep(box: HTMLElement, api: IChartApi) {
+  const [cover, edge, still] = ["chart-reveal", "", ""].map((name) => Object.assign(document.createElement("div"), { className: name }));
+  const picture = api.takeScreenshot();
+  Object.assign(picture.style, { width: `${box.clientWidth}px`, height: `${box.clientHeight}px` });
+  Object.assign(cover.style, { width: `${api.timeScale().width()}px`, height: `${api.panes()[0].getHeight()}px` });
+  still.append(picture); edge.append(still); cover.append(edge); box.append(cover);
+  const end = () => { cover.remove(); box.removeEventListener("pointerdown", end); box.removeEventListener("wheel", end); };
+  edge.addEventListener("animationend", end); box.addEventListener("pointerdown", end); box.addEventListener("wheel", end, { passive: true }); // the picture would be wrong once the chart moves
+  return end;
+}
+
 export default function PriceChart(p: Props) {
   const box = useRef<HTMLDivElement>(null);
   const live = useRef(p);
@@ -35,7 +47,6 @@ export default function PriceChart(p: Props) {
   const chart = useRef<{ api: IChartApi; candles: ISeriesApi<"Candlestick">; volume: ISeriesApi<"Histogram">; studies: ISeriesApi<any>[][]; markers: ReturnType<typeof createSeriesMarkers<Time>>; layer: DrawingLayer; lines: Map<string, IPriceLine> } | null>(null);
   const range = useRef<{ key: string; value: { from: number; to: number } | null }>({ key: "", value: null });
   const [hover, setHover] = useState<number | null>(null);
-  const [revealed, setRevealed] = useState(""); // the market whose chart has already swept in
   const [paneTops, setPaneTops] = useState<number[]>([]);
   const [selected, setSelected] = useState<string | null>(null), [typing, setTyping] = useState<{ shape: Shape; x: number; y: number } | null>(null);
   const pending = useRef<Shape | null>(null), moving = useRef<Shape | null>(null), picked = useRef(selected); // being drawn, and being dragged
@@ -77,13 +88,29 @@ export default function PriceChart(p: Props) {
     candles.attachPrimitive(layer);
     chart.current = { api, candles, volume, studies, markers: createSeriesMarkers(candles, []), layer, lines: new Map() };
 
+    // A symbol or bar size that's new on screen starts without its candles, volume and lines, until there is a picture of the rest.
+    let show = () => {}, finish = () => {};
+    if (range.current.key !== market && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      const none = "transparent", { open, close } = live.current.data;
+      const lines = studies.filter((_, i) => live.current.data.studies[i].overlay).flat().map((s) => [s, s.options().color] as const);
+      candles.applyOptions({ upColor: none, downColor: none, wickUpColor: none, wickDownColor: none, priceLineColor: close.at(-1)! >= open.at(-1)! ? colors.up : colors.down });
+      volume.applyOptions({ visible: false }); lines.forEach(([s]) => s.applyOptions({ color: none }));
+      show = () => {
+        show = () => {};
+        try { finish = sweep(box.current!, api); } finally {
+          candles.applyOptions({ upColor: colors.up, downColor: colors.down, wickUpColor: colors.up, wickDownColor: colors.down, priceLineColor: "" });
+          volume.applyOptions({ visible: true }); lines.forEach(([s, color]) => s.applyOptions({ color }));
+        }
+      };
+    }
+
     const move = (e: MouseEventParams) => setHover(e.time === undefined || e.logical === undefined ? null : Math.round(e.logical));
     api.subscribeCrosshairMove(move);
     api.timeScale().subscribeVisibleLogicalRangeChange((r) => r && live.current.onBars?.(live.current.data.times.length - Math.floor(r.from)));
     const layout = () => { let y = 0; setPaneTops(api.panes().map((x) => { const top = y; y += x.getHeight() + 1; return top; })); };
-    const watch = new ResizeObserver(() => requestAnimationFrame(() => chart.current?.api === api && layout()));
+    const watch = new ResizeObserver(() => requestAnimationFrame(() => { if (chart.current?.api === api) { layout(); show(); } }));
     watch.observe(box.current!); requestAnimationFrame(() => chart.current?.api === api && layout());
-    return () => { range.current.value = api.timeScale().getVisibleLogicalRange(); watch.disconnect(); chart.current = null; api.remove(); };
+    return () => { range.current.value = api.timeScale().getVisibleLogicalRange(); watch.disconnect(); finish(); chart.current = null; api.remove(); };
   }, [shape]);
 
   useEffect(() => {
@@ -238,7 +265,6 @@ export default function PriceChart(p: Props) {
   return (
     <div className={`price-chart ${p.mode !== "none" ? "drawing" : ""}`} onPointerDownCapture={down} onPointerMoveCapture={over} onDoubleClick={retype}>
       <div className="chart-box" ref={box} role="img" aria-label={`${d.instrument.name} price chart. Last price ${price(d.close[n - 1])} ${d.instrument.currency}.`} />
-      {revealed !== market && <div key={market} className="chart-reveal" aria-hidden="true" onAnimationEnd={() => setRevealed(market)} />}
       {typing && <input className="chart-typing" autoFocus defaultValue={typing.shape.text} maxLength={80} placeholder="Type, then press Enter" aria-label="Text on the chart" style={{ left: typing.x, top: typing.y }} onBlur={(e) => typed(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setTyping(null); }} />}
       {chosen && !typing && <div className="drawing-tools" role="group" aria-label="Chosen drawing">{tints(colors).map((c, i) => <button key={i} type="button" className="tint" aria-label={TINTS[i]} title={TINTS[i]} aria-pressed={(chosen.color ?? (chosen.kind === "level" ? 5 : 0)) === i} style={{ background: c }} onClick={() => edit({ color: i })} />)}
         <Button kind="ghost" small icon="trash" aria-label="Delete this drawing" title="Delete (or press the Delete key)" onClick={() => { p.onDraw(p.drawings.filter((s) => s.id !== selected)); setSelected(null); }} /></div>}
