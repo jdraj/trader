@@ -170,6 +170,32 @@ def test_market_map_counts_a_company_once(small_brain):
     assert research.economy()["futures"][0]["crowding"] == 80
 
 
+def test_swings(small_brain, tmp_path):
+    with pytest.raises(TraderError, match="next nightly"):  # a Brain from before the scores
+        research.swings()
+    folder, con = tmp_path / "brain", duckdb.connect()
+    con.execute("CREATE TABLE swings(symbol VARCHAR, name VARCHAR, market VARCHAR, sector VARCHAR, easy_to_trade BOOLEAN, stale BOOLEAN, day DATE, chance DOUBLE, times_usual DOUBLE, expected_move DOUBLE, big_move DOUBLE, results_day DATE, why VARCHAR)")
+    rows = [(f"T{i}", f"Tech {i}", "US", "Tech", i < 5, False, D("2024-06-03"), 5.0 + i, 1.0 + i / 5, 3.0, 9.0, D("2024-06-06") if i == 4 else None, "nothing unusual") for i in range(6)]
+    rows += [("XLE", "XLE", "Funds", None, True, False, D("2024-06-03"), 4.0, 0.8, 2.0, 6.0, None, "nothing unusual"), ("MYR=X", "US dollar in ringgit", "Forex", None, True, False, D("2024-06-03"), 8.0, 1.5, 0.5, 1.6, None, "markets are nervous")]
+    con.executemany(f"INSERT INTO swings VALUES({','.join('?' * 13)})", rows)
+    con.execute("CREATE TABLE swings_test AS SELECT * FROM (VALUES ('US', 2023, 100, 4.0, 10.0), ('US', 2024, 300, 8.0, 14.0)) t(market, year, days, any_time, flagged)")
+    manifest = json.loads((folder / "manifest.json").read_text())
+    for name in ("swings", "swings_test"):
+        con.execute(f"COPY {name} TO '{(folder / f'{name}.parquet').as_posix()}'")
+        manifest["tables"][name] = {"about": "", "rows": 1, "updated": 1, "columns": [], "bytes": 1}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    tech = research.swings()["rows"]
+    assert len(tech) == 1 and (tech[0]["shares"], tech[0]["top"], tech[0]["results"]) == (5, ["T4", "T3", "T2"], 1)  # T5 hardly trades
+    us = research.swings("US shares")
+    assert [r["symbol"] for r in us["rows"]][:2] == ["T4", "T3"] and us["rows"][0]["results_day"] == "2024-06-06"
+    assert us["test"] == {"any_time": 7, "flagged": 13, "since": 2023, "until": 2024}  # weighted by days
+    assert research.swings("Indices and funds")["rows"][0]["name"] == "Energy, US fund"
+    client = TestClient(app, base_url="http://localhost")
+    money = client.get("/api/swings", params={"group": "Currencies"}).json()
+    assert money["rows"][0]["symbol"] == "MYR=X" and money["test"] is None
+    assert client.get("/api/swings", params={"group": "Reddit"}).status_code == 400
+
+
 def test_pages_say_so_without_the_brain():
     assert research.options()["ready"] is False
     with pytest.raises(TraderError, match="no data"):

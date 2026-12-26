@@ -891,6 +891,11 @@ def market_map(market: str = "US"):
     return research.market_map(market)
 
 
+@app.get("/api/swings")
+def swings(group: str = "Industries"):
+    return research.swings(group)
+
+
 @app.get("/api/economy")
 def economy():
     return research.economy()

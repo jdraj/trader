@@ -324,3 +324,4 @@ main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(>
 @keyframes rise { from { opacity: 0; translate: 0 10px; } }
 @keyframes pop { from { opacity: 0; scale: .98; translate: 0 6px; } }
 @keyframes sweep { from { transform: translateX(-23.1%); } } @keyframes hold { from { transform: translateX(23.1%); } }
+.swing-why { white-space: normal; display: inline-flex; flex-wrap: wrap; gap: 2px 10px; min-width: 200px; max-width: 420px; line-height: 1.35; } .swing-why .link { padding: 0; }

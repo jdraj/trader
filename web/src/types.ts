@@ -105,6 +105,10 @@ export interface WorldItem { symbol: string; name: string; at: [number, number] 
 export interface World { updated: number; groups: { name: string; items: WorldItem[] }[] }
 export interface MapShare { symbol: string; name: string; sector: string; size: number; change_1d: number | null; change_1w: number | null; change_1m: number | null; change_3m: number | null; change_6m: number | null; change_1y: number | null; above_200_day: number | null; pe: number | null; revenue_growth: number | null; net_margin: number | null }
 export interface MarketMap { day: string; size: string; currency: string; shares: MapShare[]; sectors: ({ sector: string; shares: number; rising: number; pe: number | null } & Record<string, number | string | null>)[] }
+export interface SwingRow {
+  symbol?: string; name?: string; market?: string; sector: string | null; shares?: number; top?: string[]; results?: number; chance: number; times_usual: number; expected_move: number; big_move?: number; results_day?: string | null; why?: string;
+}
+export interface Swings { group: string; day: string; rows: SwingRow[]; test: { any_time: number; flagged: number; since: number; until: number } | null }
 export interface Economy {
   series: { country: string; name: string; unit: string; points: [string, number][] }[]; yields: { day: string; us_3m: number | null; us_2y: number | null; us_10y: number | null }[];
   futures: { name: string; symbol: string | null; day: string; net_percent: number; crowding: number }[];
