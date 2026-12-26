@@ -6,9 +6,10 @@ import { Sparkline, TimeChart } from "../charts/viz";
 import { change, compact, day, percent, price, signedPercent, tone, when } from "../format";
 import { useTick } from "../live";
 import { NeedsBrain } from "../panels/Brain";
+import { ask } from "../panels/Assistant";
 import { useApp } from "../store";
-import type { ChartData, Economy, MapShare, MarketMap, Story, World, WorldItem } from "../types";
-import { Button, Icon, Info, Segmented, Tabs } from "../ui";
+import type { ChartData, Economy, MapShare, MarketMap, Story, SwingRow, Swings, World, WorldItem } from "../types";
+import { Button, Icon, Info, Segmented, Table, Tabs, type Column } from "../ui";
 
 const PERIODS = [["change_1d", "1D"], ["change_1w", "1W"], ["change_1m", "1M"], ["change_3m", "3M"], ["change_6m", "6M"], ["change_1y", "1Y"]] as const;
 type Period = (typeof PERIODS)[number][0];
@@ -90,6 +91,41 @@ function Shares({ market }: { market: "US" | "Bursa Malaysia" }) {
   </div>;
 }
 
+// ---- What may swing ----
+
+const SWING_GROUPS = ["Industries", "US shares", "Bursa shares", "Currencies", "Commodities", "Crypto", "Indices and funds"].map((g): [string, string] => [g, g]);
+/** The score can't tell up from down, so the assistant looks for what could decide it. */
+function askWhy(r: SwingRow) {
+  const s = useApp.getState();
+  if (s.ai.some((a) => a.stored_in)) s.set({ ...(r.symbol ? { symbol: r.symbol } : {}), view: "chart", interval: "1d", side: "assistant", sideOpen: true });
+  const what = r.symbol ? `${r.name === r.symbol ? r.symbol : `${r.name} (${r.symbol})`} has a ${percent(r.chance, 0)} chance of moving more than ${percent(r.big_move!, 1)} in the next five trading days, by Trader's swing score. Reasons: ${r.why}.`
+    : `The ${r.sector} industry on ${r.market === "US" ? "the US market" : "Bursa Malaysia"} has a swing score of ${r.times_usual.toFixed(1)} times usual. The most restless companies are ${r.top!.join(", ")}.`;
+  ask(`${what} The score can't tell up from down. Look through recent news and official announcements, then tell me what could push it up, what could push it down, and what to watch and when. Give the source and date of each. Say so plainly if nothing favours either side, and don't suggest an order.`);
+}
+function SwingList() {
+  const [group, setGroup] = useState("Industries"), industries = group === "Industries";
+  const { data, error, reload } = usePolled<Swings>(() => api(`swings?group=${encodeURIComponent(group)}`), `swings ${group}`);
+  const open = (r: SwingRow) => (group.endsWith("shares") ? openCompany(r.symbol!) : openChart(r.symbol!));
+  const columns: Column<SwingRow>[] = [
+    industries ? { key: "name", title: "Industry", sort: (r) => r.sector!, cell: (r) => <span className="link two">{r.sector}<small>{r.market === "US" ? "US" : "Bursa Malaysia"}, {r.shares} shares</small></span> }
+      : { key: "name", title: "Name", sort: (r) => r.name!, cell: (r) => <button type="button" className="link two" onClick={() => open(r)}>{r.symbol}{r.name !== r.symbol && <small>{r.name}</small>}</button> },
+    { key: "times", title: "Against usual", num: true, sort: (r) => r.times_usual, cell: (r) => <b className={r.times_usual >= 1.5 ? "hint" : ""}>{r.times_usual.toFixed(1)}×</b> },
+    { key: "chance", title: "Chance of a big swing", num: true, sort: (r) => r.chance, cell: (r) => percent(r.chance, 0) },
+    ...(industries ? [] : [{ key: "big", title: "Big means over", num: true, sort: (r: SwingRow) => r.big_move!, cell: (r: SwingRow) => `±${percent(r.big_move!, 1)}` }]),
+    { key: "move", title: "Average move", num: true, sort: (r) => r.expected_move, cell: (r) => `±${percent(r.expected_move, 1)}` },
+    { key: "why", title: industries ? "Most restless" : "Why", cell: (r) => <span className="swing-why">{industries ? <>{r.top!.map((t) => <button key={t} type="button" className="link" onClick={() => openCompany(t)}>{t}</button>)}{!!r.results && <span className="muted">{r.results} with results due</span>}</> : r.why}</span> },
+    { key: "ask", title: "", cell: (r) => <Button small icon="spark" aria-label={`What could move ${r.symbol ?? r.sector}?`} onClick={() => askWhy(r)}>What could move it?</Button> },
+  ];
+  const top = Math.max(0, ...(data?.rows ?? []).map((r) => r.times_usual)), t = data?.test;
+  return <div className="cards"><Card className="full" title="What may swing" info={<Info about="the swing score">The chance of a move more than twice the usual size in the next five trading days, up or down. It comes from how much something has swung lately, the VIX fear index, its chart and, for US shares, the coming results day. An industry shows the average of its shares.</Info>}
+    end={<Segmented small label="Group" value={group} onChange={setGroup} options={SWING_GROUPS} />}>
+    {!data ? <Wait error={error} retry={reload} /> : <>
+      <p>This says how much, <b>not which way</b>. In tests, nothing told up from down better than a coin toss.{t && <> From {t.since} to {t.until}, a big swing followed {percent(t.flagged, 0)} of the time for {industries ? "the top tenth of shares" : "the top tenth of this list"}, and {percent(t.any_time, 0)} for all of them.{industries && " For whole industries the score is a weaker guide."}</>}</p>
+      {top > 0 && top < 1.25 && <p className="muted">Nothing stands out right now. The highest is {top.toFixed(1)} times its usual chance.</p>}
+      <Table key={group} label={`${group} that may swing`} rows={data.rows} columns={columns} id={(r) => r.symbol ?? `${r.market} ${r.sector}`} empty="No scores for this group yet." />
+      <p className="muted">From the close of {day(data.day)}. Asking what could move it uses your AI key.</p></>}</Card></div>;
+}
+
 // ---- Economy ----
 
 function EconomyTab() {
@@ -125,7 +161,7 @@ function EconomyTab() {
 
 export default function Markets() {
   const s = useApp(), tab = s.marketTab;
-  const body = tab === "world" ? <Overview /> : tab === "us" ? <Shares key="us" market="US" /> : tab === "bursa" ? <Shares key="my" market="Bursa Malaysia" /> : <EconomyTab />;
-  return <div className="markets"><div className="panel"><Tabs label="Markets" value={tab} onChange={(marketTab) => s.set({ marketTab })} options={[["world", "Overview"], ["us", "US shares"], ["bursa", "Bursa Malaysia"], ["economy", "Economy"]]} /></div>
+  const body = tab === "world" ? <Overview /> : tab === "us" ? <Shares key="us" market="US" /> : tab === "bursa" ? <Shares key="my" market="Bursa Malaysia" /> : tab === "swings" ? <SwingList /> : <EconomyTab />;
+  return <div className="markets"><div className="panel"><Tabs label="Markets" value={tab} onChange={(marketTab) => s.set({ marketTab })} options={[["world", "Overview"], ["us", "US shares"], ["bursa", "Bursa Malaysia"], ["swings", "Swings"], ["economy", "Economy"]]} /></div>
     <div className="markets-body">{tab === "world" ? body : <NeedsBrain what="Maps of whole markets and economic figures">{body}</NeedsBrain>}</div></div>;
 }

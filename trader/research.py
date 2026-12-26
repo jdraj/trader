@@ -83,6 +83,32 @@ def market_map(market: str) -> dict:
     return {"day": day, "size": "Market value" if market == "US" else "Value traded a day", "currency": "USD" if market == "US" else "MYR", "shares": shares, "sectors": sectors}
 
 
+SWING_GROUPS = {"US shares": ("US",), "Bursa shares": ("Bursa Malaysia",), "Currencies": ("Forex",), "Commodities": ("Commodities",), "Crypto": ("Crypto",), "Indices and funds": ("Indices", "Funds")}
+SECTOR_FUNDS = {"XLE": "Energy", "XLF": "Financials", "XLV": "Health care", "XLK": "Technology", "XLI": "Industrials", "XLY": "Consumer discretionary", "XLP": "Consumer staples",
+                "XLU": "Utilities", "XLB": "Materials", "XLRE": "Real estate", "XLC": "Communication services", "SMH": "Chip makers"}
+
+
+def swings(group: str = "Industries") -> dict:
+    """What may move far more than usual in the next five trading days, and how that score did in past years. It never says which way."""
+    if group != "Industries" and group not in SWING_GROUPS:
+        raise TraderError(f"There is no group called {group}.")
+    if brain.ready() and not {"swings", "swings_test"} <= {t["table"] for t in brain.tables()}:
+        raise TraderError("The swing scores arrive with the Brain's next nightly refresh.")
+    markets = ("US", "Bursa Malaysia") if group == "Industries" else SWING_GROUPS[group]
+    values = {f"m{i}": m for i, m in enumerate(markets)}
+    where = f"market IN ({', '.join('$' + k for k in values)})"
+    if group == "Industries":
+        rows = _rows("SELECT market, sector, count(*) AS shares, avg(chance) AS chance, avg(times_usual) AS times_usual, avg(expected_move) AS expected_move, list(symbol ORDER BY chance DESC)[1:3] AS top, "
+                     f"count(results_day) AS results FROM swings WHERE {where} AND easy_to_trade AND NOT stale AND sector IS NOT NULL GROUP BY market, sector HAVING count(*) > 4 ORDER BY times_usual DESC", values)
+    else:
+        rows = _rows(f"SELECT symbol, name, sector, chance, times_usual, expected_move, big_move, results_day, why FROM swings WHERE {where} AND easy_to_trade AND NOT stale ORDER BY chance DESC, times_usual DESC, symbol LIMIT 60", values)
+        for r in rows:
+            if r["symbol"] in SECTOR_FUNDS:
+                r["name"] = f"{SECTOR_FUNDS[r['symbol']]}, US fund"
+    test = _rows(f"SELECT sum(any_time * days) / sum(days) AS any_time, sum(flagged * days) / sum(days) AS flagged, min(year) AS since, max(year) AS until FROM swings_test WHERE {where}", values)[0]
+    return {"group": group, "day": _rows(f"SELECT max(day) AS day FROM swings WHERE {where}", values)[0]["day"], "rows": rows, "test": test if test["since"] else None}
+
+
 def economy() -> dict:
     series: dict[str, dict] = {}
     for r in _rows("SELECT country, indicator, unit, period, value FROM economy WHERE period >= current_date - INTERVAL 11 YEAR ORDER BY period", limit=10_000):
