@@ -30,7 +30,7 @@ interface State {
   accounts: Account[]; accountId: number | null; strategies: Strategy[]; strategyId: number | null; catalog: CatalogItem[]; ai: AiProvider[];
   backtests: Record<number, Backtest>; toasts: Toast[]; searchOpen: false | "open" | "add"; watch: Watched[] | null; ordersTurn: number; ideasTurn: number; notesTurn: number; newsTab: "highlights" | "ideas" | "notes" | "news" | "odds" | "money";
   moomoo: MoomooStatus | null; moomooTurn: number; brokerId: string | null; reviewing: number | null; accountsTab: "sim" | "moomoo"; moomooTab: "positions" | "orders" | "app" | "runs"; busy: Busy | null;
-  marketTab: "world" | "us" | "bursa" | "economy"; screen: Screen; figures: Figure[];
+  marketTab: "world" | "us" | "bursa" | "swings" | "economy"; screen: Screen; figures: Figure[];
   pendingOrder: { symbol: string; side: "buy" | "sell"; stop: number | null; target: number | null; qty?: number } | null;
   pendingOption: { symbol: string; side: "buy" | "sell" } | null;
   alerts: Alert[] | null; alerting: { symbol: string; kind?: AlertSpec["kind"]; alert?: Alert } | null; unseen: number; eventsTurn: number;

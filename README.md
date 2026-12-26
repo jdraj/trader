@@ -50,6 +50,8 @@ works without a key.
 - **Watchlist** you fill by searching, or from ready-made lists such as Forex, Crypto and Bursa Malaysia.
 - **Markets** with a world map of indices, commodities, currencies, bond yields and coins, maps of the S&P 500 and Bursa Malaysia by
   sector, and the Malaysian and US economy.
+- **Swings**, under Markets: industries, shares, currencies, commodities and coins that may move far more than usual in the next five trading days, with the reasons.
+  See [how it works](#what-may-swing).
 - **Company** pages with revenue, profit, cash, debt, margins and valuation as charts, next to the sector and similar companies.
 - **Screener** that finds shares by your own rules, such as low debt and rising profit, or Shariah-compliant shares in a strong trend.
 - **Strategies** built from menus, written in Python, or described to the assistant.
@@ -119,6 +121,18 @@ results, changes at the top, big deals, new shares for sale and signs of trouble
   where companies put everything from buybacks to slide shows. Simple rules decide this, so now and then one is missed or shown needlessly.
 - Companies based outside the US that report on form 6-K, such as TSMC, aren't covered, because that form doesn't say what it's about.
 - It needs a contact email, which goes only to sec.gov, and no AI key. Filing alerts never place an order.
+
+## What may swing
+
+Open **Markets, Swings**. A big swing is a five-day move more than twice the usual size for that share, currency or coin.
+
+- The score comes from how much something has swung lately, the VIX fear index, its chart and, for US shares, the coming results day.
+- It says how much, **not which way**. In tests on ten years of prices, nothing told up from down better than a coin toss.
+- The page shows how the score did on years it hadn't seen, for the group you choose. It works best for shares and least well for coins.
+- **What could move it?** has the assistant read the news for what could push it either way. That uses your AI key. Whether news improves the score is untested, because the Brain
+  has no archive of old headlines.
+- A big swing can go against you. Scores never create an idea, an alert or an order.
+- It needs the Brain, and is worked out once a night.
 
 ## Good to know about company figures
 
