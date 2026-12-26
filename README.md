@@ -129,8 +129,8 @@ Open **Markets, Swings**. A big swing is a five-day move more than twice the usu
 - The score comes from how much something has swung lately, the VIX fear index, its chart and, for US shares, the coming results day.
 - It says how much, **not which way**. In tests on ten years of prices, nothing told up from down better than a coin toss.
 - The page shows how the score did on years it hadn't seen, for the group you choose. It works best for shares and least well for coins.
-- **What could move it?** has the assistant read the news for what could push it either way. That uses your AI key. Whether news improves the score is untested, because the Brain
-  has no archive of old headlines.
+- **What could move it?** has the assistant read the news for what could push it either way. That uses your AI key. How much the news covers a topic isn't part of the score: for oil and
+  four currencies, heavy coverage often came before big swings, but the score already caught them. For company shares this is untested.
 - A big swing can go against you. Scores never create an idea, an alert or an order.
 - It needs the Brain, and is worked out once a night.
 
