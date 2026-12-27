@@ -13,6 +13,9 @@ from ..errors import TraderError
 
 log = logging.getLogger("trader.ai")
 MAX_TOKENS = 32_000
+# Takes the place of a tool's results that a service's content filter refused.
+WITHHELD = json.dumps({"left_out": "The content filter of the AI service refused these results, so the app left them out. Don't look the same thing up again. "
+                                   "Answer from what you do have, and tell the user what is missing."})
 
 
 @dataclass
@@ -302,8 +305,6 @@ class QwenProvider(AnthropicProvider):
     default_model = "qwen4-max"
     filter_model = "qwen3.8-flash"
     URL = "https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic"
-    WITHHELD = json.dumps({"left_out": "The content filter of the AI service refused these results, so the app left them out. Don't look the same thing up again. "
-                                       "Answer from what you do have, and tell the user what is missing."})
     # Listed here, because no address that lists the models is documented for this protocol.
     MODELS = {"qwen4-max": "Qwen4 Max", "qwen3.8-max": "Qwen3.8 Max", "qwen3.8-flash": "Qwen3.8 Flash"}
 
@@ -351,9 +352,9 @@ class QwenProvider(AnthropicProvider):
         called = {b["id"]: b["name"] for m in history if m["role"] == "assistant" for b in m["content"] if b["type"] == "tool_use"}
         found = False
         for i in range(len(history) - 1, -1, -1):
-            wanted = [b["type"] == "tool_result" and called.get(b["tool_use_id"]) in names and b["content"] != self.WITHHELD for b in history[i]["content"]]
+            wanted = [b["type"] == "tool_result" and called.get(b["tool_use_id"]) in names and b["content"] != WITHHELD for b in history[i]["content"]]
             if any(wanted):
-                history[i] = {**history[i], "content": [{**b, "content": self.WITHHELD} if w else b for b, w in zip(history[i]["content"], wanted, strict=True)]}
+                history[i] = {**history[i], "content": [{**b, "content": WITHHELD} if w else b for b, w in zip(history[i]["content"], wanted, strict=True)]}
                 found = True
                 if not everything:
                     break
@@ -370,4 +371,135 @@ class QwenProvider(AnthropicProvider):
             system=[{"type": "text", "text": system, **mark}], tools=tools, messages=[*before, last])
 
 
-PROVIDERS = {"anthropic": AnthropicProvider, "gemini": GeminiProvider, "qwen": QwenProvider}
+class OpenAIProvider:
+    """OpenAI's Responses API. A message in the history holds the items of one turn, which are sent as one flat list."""
+    label = "OpenAI"
+    default_model = "gpt-6.2-sol"
+    filter_model = "gpt-6-luna"
+    filter_parts = 6  # OpenAI may restrict accounts that keep sending what its rules refuse
+
+    def __init__(self, key: str):
+        import openai
+        self.sdk = openai
+        self.client = openai.OpenAI(api_key=key, timeout=300)
+
+    def _problem(self, code: str | None, message: str) -> TraderError | None:
+        """What went wrong, for the codes that can come before a reply as well as halfway."""
+        if code == "insufficient_quota" or "exceeded your current quota" in message:
+            return TraderError("Your OpenAI account has no API credit left. Add credit under Billing at platform.openai.com. A ChatGPT subscription doesn't include it.")
+        if code == "bio_policy" or code == "invalid_prompt" and "polic" in message.lower():
+            problem = TraderError("OpenAI refused this because of its usage rules. It can react to harmless text. Ask something else, or use another AI service for it.")
+            problem.filtered = True
+            return problem
+        if code == "rate_limit_exceeded":
+            return TraderError("OpenAI's rate limit was reached. Wait a minute and try again.")
+        return None
+
+    def _explain(self, e) -> TraderError:
+        a, message = self.sdk, str(getattr(e, "message", ""))
+        if known := self._problem(getattr(e, "code", None), message):
+            return known
+        if isinstance(e, a.AuthenticationError):
+            return TraderError("OpenAI rejected the API key. Check it in Settings.")
+        if isinstance(e, a.PermissionDeniedError):
+            return TraderError("This OpenAI key isn't allowed to do that. Give it all permissions at platform.openai.com, and check that your account may use the model.")
+        if isinstance(e, a.NotFoundError):
+            return TraderError("Your OpenAI account can't use that model. Choose another in Settings.")
+        if isinstance(e, a.RateLimitError):
+            return TraderError("OpenAI's rate limit was reached. Wait a minute and try again.")
+        if isinstance(e, a.APIStatusError):
+            return TraderError(f"OpenAI returned an error ({e.status_code}): {message}")
+        if isinstance(e, a.APIConnectionError):
+            return TraderError("Couldn't reach OpenAI. Check your internet connection.")
+        return TraderError(f"OpenAI returned an error: {message}")
+
+    def models(self) -> list[dict]:
+        """GPT-5 and newer, newest first. Older ones, dated copies and models for sound or pictures are left out."""
+        try:
+            found = sorted(self.client.models.list(), key=lambda m: m.created, reverse=True)
+        except self.sdk.APIError as e:
+            raise self._explain(e) from e
+        skip = ("audio", "realtime", "image", "tts", "transcribe", "translate", "live", "search", "codex", "chat")
+        out = []
+        for m in found:
+            version = re.match(r"gpt-(\d+)", m.id)
+            if version and int(version[1]) >= 5 and not re.search(r"\d{4}-\d\d-\d\d", m.id) and not any(s in m.id for s in skip):
+                _, number, *words = m.id.split("-")
+                out.append({"id": m.id, "name": " ".join([f"GPT-{number}", *(w.capitalize() for w in words)])})
+        return out
+
+    def check(self) -> None:
+        self.models()
+
+    def user(self, text: str) -> dict:
+        return {"role": "user", "items": [{"role": "user", "content": text}]}
+
+    def without_reasoning(self, history: list[dict]) -> list[dict]:
+        # The ids go too, because OpenAI uses them to look for the reasoning that belonged to an item.
+        return [{**m, "items": [{k: v for k, v in i.items() if k != "id"} for i in m["items"] if i.get("type") != "reasoning"]} for m in history]
+
+    def results(self, items) -> dict:
+        return {"role": "user", "items": [{"type": "function_call_output", "call_id": call.id, "output": json.dumps(result, default=str)} for call, result, _ in items]}
+
+    def withhold(self, history: list[dict], names: tuple[str, ...], everything: bool = False) -> bool:
+        """As for Qwen."""
+        called = {i["call_id"]: i["name"] for m in history for i in m["items"] if i.get("type") == "function_call"}
+        found = False
+        for n in range(len(history) - 1, -1, -1):
+            wanted = [i.get("type") == "function_call_output" and called.get(i["call_id"]) in names and i["output"] != WITHHELD for i in history[n]["items"]]
+            if any(wanted):
+                history[n] = {**history[n], "items": [{**i, "output": WITHHELD} if w else i for i, w in zip(history[n]["items"], wanted, strict=True)]}
+                found = True
+                if not everything:
+                    break
+        return found
+
+    def stream(self, model, system, tools, history, must_call=False, max_tokens=MAX_TOKENS):
+        items, final, refused = [], None, False
+        try:
+            events = self.client.responses.create(
+                model=model, instructions=system, input=[i for m in history for i in m["items"]], max_output_tokens=max_tokens, stream=True,
+                store=False, include=["reasoning.encrypted_content"],  # nothing is kept at OpenAI for later, so the reasoning travels with the history
+                tools=[{"type": "function", "name": t["name"], "description": t["description"], "parameters": t["schema"], "strict": False} for t in tools],
+                tool_choice="required" if must_call else "auto")
+            with events:
+                for e in events:
+                    if e.type == "response.output_text.delta":
+                        yield e.delta
+                    elif e.type == "response.refusal.done":
+                        refused = True
+                    elif e.type == "response.output_item.done":
+                        items.append(e.item)
+                    elif e.type in ("response.completed", "response.incomplete"):
+                        final = e.response
+                    elif e.type in ("response.failed", "error"):
+                        error = e.response.error if e.type == "response.failed" else e
+                        code, message = (error.code, error.message) if error else (None, "no reason given")
+                        raise self._problem(code, message) or TraderError(f"OpenAI couldn't finish the reply: {message}")
+        except self.sdk.APIError as e:
+            problem = self._explain(e)
+            problem.unbilled = getattr(e, "status_code", 0) >= 400  # not when the connection broke halfway
+            raise problem from e
+        if not final:
+            raise TraderError("OpenAI's reply was incomplete. Try again.")
+        cut = final.incomplete_details.reason if final.status == "incomplete" and final.incomplete_details else None
+        calls = []
+        for i in items:
+            if i.type == "function_call":
+                try:
+                    calls.append(ToolCall(i.call_id, i.name, json.loads(i.arguments or "{}")))
+                except ValueError:  # cut short; the call still needs an answer
+                    calls.append(ToolCall(i.call_id, i.name, {}))
+                    cut = cut or "max_output_tokens"
+        stop = "refused" if refused or cut == "content_filter" else "length" if cut or final.status == "incomplete" else "tools" if calls else "done"
+        u = final.usage
+        read, wrote = (u.input_tokens, u.output_tokens) if u else (0, 0)
+        about = u.input_tokens_details if u else None
+        cached, written = (getattr(about, "cached_tokens", 0) or 0, getattr(about, "cache_write_tokens", 0) or 0)
+        yield Turn(
+            usage=[{"model": model, "input": max(0, read - cached - written), "cached": cached, "written": written, "output": wrote}],
+            message={"role": "assistant", "items": [i.model_dump(mode="json", exclude_none=True) for i in items]},
+            calls=calls, stop=stop, tokens={"input": read, "output": wrote})
+
+
+PROVIDERS = {"anthropic": AnthropicProvider, "gemini": GeminiProvider, "openai": OpenAIProvider, "qwen": QwenProvider}

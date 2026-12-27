@@ -133,7 +133,7 @@ def _pick_all(provider, model: str, stories: list[dict]) -> tuple[list[Highlight
     """The highlights, and how many headlines were left out. When the service's content filter refuses the headlines, they are sent in
     smaller and smaller parts, so that only the few around the refused one are lost."""
     waiting, picked, left_out = [stories], [], 0
-    for _ in range(MOST_PARTS):
+    for _ in range(getattr(provider, "filter_parts", MOST_PARTS)):
         if not waiting:
             break
         part = waiting.pop(0)

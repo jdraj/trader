@@ -17,10 +17,13 @@ PRICES = [
     ("claude-opus-5-6", 4, 20, 0.05), ("claude-opus-5-5", 4, 20, 0.05), ("claude-opus", 5, 25, 0.1),
     ("claude-sonnet-5-6", 2, 10, 0.05), ("claude-sonnet-5-5", 2, 10, 0.05), ("claude-sonnet-5", 2, 10, 0.1), ("claude-sonnet", 3, 15, 0.1),
     ("claude-haiku-5-5", 0.1, 0.5, 0.1), ("claude-haiku", 1, 5, 0.1),
+    # OpenAI's standard prices, December 2026.
+    ("gpt-6.3-astra", 8, 40, 0.05), ("gpt-6.2-sol", 2, 10, 0.05), ("gpt-6.1-terra", 1, 5, 0.05), ("gpt-6-luna", 0.1, 0.5, 0.1),
     # Qwen Cloud, Singapore, December 2026. Its free tokens and discounts are not taken off.
     ("qwen4-max", 1.5, 4.5, 0.05), ("qwen3.8-max", 2, 6, 0.125), ("qwen3.8-flash", 0.15, 0.47, 0.107)]
 HIGHEST = (10, 50, 0.1)  # for a model this list doesn't know
 LONG = 100_000  # above this, Haiku 5.5 costs five times as much
+LONG_GPT = 272_000  # above this, OpenAI charges double for input and half as much again for output
 DEFAULT_LIMIT = 0.50
 ROOM = 4_000  # with less than this left for a reply, a request would only be cut off
 MOST_OUTPUT = 12_000
@@ -34,6 +37,8 @@ def price(model: str, tokens: int = 0) -> tuple[float, float, float]:
     if "gemini" in model:
         return {0: (0.5, 3, 1), 1: (1.5, 9, 1)}.get(gemini_rank(model), (4, 20, 1))
     found = next((p[1:] for p in PRICES if model.startswith(p[0])), HIGHEST)
+    if model.startswith("gpt-") and tokens > LONG_GPT:
+        return found[0] * 2, found[1] * 1.5, found[2]
     return (0.5, 2.5, 0.1) if model.startswith("claude-haiku-5-5") and tokens > LONG else found
 
 
