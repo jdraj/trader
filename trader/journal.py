@@ -434,7 +434,7 @@ def _place(symbol: str) -> str | None:
         return None
 
 
-def _market(symbol: str) -> str:
+def market_name(symbol: str) -> str:
     if options.parse(symbol):
         return "US options"
     place = _place(symbol)
@@ -463,7 +463,7 @@ def groups(t: dict) -> dict[str, str]:
     else:  # these trade around the clock, so the hour in Malaysia is what counts
         session = f"Always-open markets, {at.hour // 6 * 6:02d}:00 to {at.hour // 6 * 6 + 6:02d}:00"
     days = ((t["closed"] or db.now()) - t["opened"]) / DAY
-    return {"setup": t["setup"] or NO_SETUP, "market": _market(t["symbol"]), "time": session, "weekday": WEEKDAYS[at.weekday()],
+    return {"setup": t["setup"] or NO_SETUP, "market": market_name(t["symbol"]), "time": session, "weekday": WEEKDAYS[at.weekday()],
             "held": HELD[0 if days < 1 else 1 if days < 7 else 2 if days < 28 else 3 if days < 182 else 4], "symbol": t["symbol"], "direction": "Bought first" if t["sign"] > 0 else "Sold short"}
 
 
