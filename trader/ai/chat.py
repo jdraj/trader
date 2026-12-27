@@ -13,6 +13,9 @@ from .usage import Tracked
 
 log = logging.getLogger("trader.ai")
 MAX_STEPS = 24
+# Tools that return what strangers wrote. When a service's content filter refuses a request, these are the results to leave out.
+OUTSIDE = ("search_news", "read_story", "get_betting_odds", "list_ideas", "list_notes", "list_alerts")
+MOST_LEFT_OUT = 4  # times in one answer
 
 SYSTEM = """You are the assistant inside a personal trading app. You help its one user read charts, build and test \
 trading strategies, and trade in simulation accounts. The user is based in Malaysia and trades US, Bursa Malaysia and \
@@ -175,17 +178,29 @@ def send(text: str, provider_name: str, chat_id: int | None, screen: dict, want_
     reply = {"role": "ai", "text": "", "steps": []}
     view.append(reply)
     tokens, note, stood_in = {"input": 0, "output": 0}, None, None
+    left_out, again = 0, False
     for _ in range(MAX_STEPS):
-        turn = None
+        turn, begun = None, False
         if reply["text"] and not reply["text"].endswith("\n\n"):
             reply["text"] += "\n\n"
             yield {"type": "text", "text": "\n\n"}
-        for item in provider.stream(model, system, definitions, history):
-            if isinstance(item, Turn):
-                turn = item
-            else:
-                reply["text"] += item
-                yield {"type": "text", "text": item}
+        try:
+            for item in provider.stream(model, system, definitions, history):
+                if isinstance(item, Turn):
+                    turn = item
+                else:
+                    begun = True
+                    reply["text"] += item
+                    yield {"type": "text", "text": item}
+        except TraderError as e:
+            # First the newest results are left out. If that isn't enough, for example in a chat that got stuck earlier, all of them are.
+            if not e.filtered or begun or left_out == MOST_LEFT_OUT or not provider.withhold(history, OUTSIDE, everything=again):
+                raise
+            left_out, again = left_out + 1, True
+            reply["steps"].append({"name": "left_out", "failed": False, "detail": None})
+            yield {"type": "tool", "state": "done", **reply["steps"][-1]}
+            continue
+        again = False
         stood_in = turn.stood_in or stood_in
         for k in tokens:
             tokens[k] += turn.tokens[k]
@@ -238,6 +253,8 @@ def send(text: str, provider_name: str, chat_id: int | None, screen: dict, want_
         save()
     reply["tokens"] = tokens
     save()
+    if left_out:
+        note = " ".join(filter(None, [f"{provider.label}'s content filter refused some of what this answer looked up, so it was written without that.", note]))
     if stood_in:
         note = " ".join(filter(None, [f"{model} was overloaded, so {stood_in} answered.", note]))
     yield {"type": "done", "note": note, "tokens": tokens, "model": stood_in or model}

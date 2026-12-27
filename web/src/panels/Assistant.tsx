@@ -20,6 +20,7 @@ const STEP: Record<string, string> = {
   get_journal: "Read your journal", check_my_history: "Checked how you did with trades like this",
   get_market_brief: "Read the market brief", list_brain_tables: "Looked at what the Brain holds", ask_brain: "Asked the Brain",
   get_moomoo_accounts: "Checked Moomoo", propose_moomoo_order: "Wrote a Moomoo order for you to approve", get_options: "Looked at options", propose_option_order: "Wrote an options order for you to approve", list_moomoo_strategies: "Checked your strategies on Moomoo", start_moomoo_strategy: "Started a strategy on Moomoo", stop_moomoo_strategy: "Stopped a strategy on Moomoo",
+  left_out: "Left out what the AI's content filter refused",
   start_automation: "Started an automation", stop_automation: "Stopped an automation",
 };
 const IDEAS = ["Build a strategy that buys dips in an uptrend, then test it here.", "Suggest a trade here with a stop loss and take profit, risking 1%.", "How are my simulation accounts doing?"];

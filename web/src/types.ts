@@ -67,7 +67,7 @@ export interface Idea {
 export interface IdeaRecord { count: number; open: number; target: number; stopped: number; average: number | null; against_market: number | null }
 export interface IdeaList { ideas: Idea[]; record: IdeaRecord; news_record: IdeaRecord }
 export interface Highlight { id: number; review: number; title: string; why: string; symbols: string[]; strength: number; evidence: { title: string; url?: string; publisher?: string }[]; state: "listed" | "studying" | "idea" | "note" | "passed" | "limit" | "problem"; detail: string | null; idea_id: number | null }
-export interface Review { items: Highlight[]; reviewed: number | null; running: boolean; error: string | null; hours: number; spent: number; limit: number }
+export interface Review { items: Highlight[]; reviewed: number | null; running: boolean; error: string | null; /** Headlines the AI service's content filter refused in the last review. */ left_out: { count: number; of: number; by: string } | null; hours: number; spent: number; limit: number }
 export interface FundMove { name: string; option: string | null; traded: number; action: string; change: number | null; weight: number }
 export interface Fund { name: string; period: string; previous: string; filed: string; url: string; total: number; positions: number; moves: FundMove[]; top: { name: string; option: string | null; weight: number }[] }
 export interface Insiders { symbol: string; since: string; reports: number; more: boolean; trades: { name: string; role: string; side: "buy" | "sell"; date: string; shares: number; price: number; value: number; planned: boolean }[] }

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from test_ai import claude, gemini, server, talk  # noqa: F401
 
 from trader import db, keys
-from trader.ai import chat, spend, usage
+from trader.ai import chat, passes, review, spend, usage
 from trader.app import app
 from trader.errors import TraderError
 
@@ -92,3 +92,88 @@ def test_the_news_filter_and_the_studies_are_counted_apart(server):  # noqa: F81
     for p, model in ((filtering, "qwen3.8-flash"), (filtering.on("news_study"), "qwen4-max")):
         spend.ask(p, model, "s", [], [p.user("x")])
     assert {(r["work"], r["model"], r["tasks"]) for r in usage.report()["rows"]} == {("news_filter", "qwen3.8-flash", 1), ("news_study", "qwen4-max", 1)}
+
+
+# ---- Qwen's content filter ----
+
+NEWS = {"type": "tool_use", "id": "n1", "name": "search_news", "input": {}}
+SAID = 'event:error\ndata:{"request_id":"x","code":"DataInspectionFailed","message":"%s data may contain inappropriate content."}'
+
+
+def filtered(where="Input text"):
+    return 400, "text/event-stream", SAID % where
+
+
+def sent(server, n):
+    return json.dumps(server.requests[n][2]["messages"])
+
+
+@pytest.fixture
+def qwen(server, monkeypatch):  # noqa: F811
+    keys.save("qwen", "sk-ws-test-key")
+    for source in ("search", "refresh_if_stale"):
+        monkeypatch.setattr(f"trader.news.{source}", lambda *a, **k: [])
+    monkeypatch.setattr("trader.news.search", lambda *a, **k: [{"id": i, "title": f"Headline {i}", "publisher": "P", "symbols": [], "summary": "", "published": db.now(),
+                                                              "kind": "news", "url": f"http://x/{i}"} for i in range(1, 41)])
+    return server
+
+
+def words(text):
+    return claude([{"type": "text", "text": text}], "end_turn")
+
+
+def test_refused_news_is_left_out_and_the_answer_goes_on(qwen):
+    qwen.replies = [claude([LOOK, NEWS], "tool_use"), filtered(), words("Without the news."), words("Sure.")]
+    events = talk("ideas?", "qwen")
+    assert "Headline 1" in sent(qwen, 1) and "Headline 1" not in sent(qwen, 2) and "left_out" in sent(qwen, 2)
+    first, second = (json.loads(sent(qwen, n))[-1]["content"][0]["content"] for n in (1, 2))
+    assert first == second  # the accounts it looked up at the same time are kept
+    assert {"type": "tool", "state": "done", "name": "left_out", "failed": False, "detail": None} in events
+    assert events[-1]["note"] == "Qwen's content filter refused some of what this answer looked up, so it was written without that."
+    assert talk("thanks", "qwen", events[0]["id"])[-1]["note"] is None and "Headline 1" not in sent(qwen, 3)
+
+
+def test_a_chat_that_got_stuck_on_refused_news_works_again(qwen):
+    qwen.replies = [claude([NEWS], "tool_use"), claude([{**NEWS, "id": "n2"}], "tool_use"), refused(500, "Broken.")] + [refused(500, "Broken.")] * 2
+    with pytest.raises(TraderError):
+        talk("ideas?", "qwen")
+    stuck = db.row("SELECT id FROM chats")["id"]
+    qwen.requests.clear()
+    qwen.replies = [filtered(), filtered(), words("Hello.")]
+    talk("hello", "qwen", stuck)
+    assert [sent(qwen, n).count("Headline 1\\") for n in range(3)] == [2, 1, 0]
+
+
+def test_a_refused_question_is_explained_and_not_repeated(qwen):
+    qwen.replies = [filtered()]
+    with pytest.raises(TraderError, match="content filter"):
+        talk("hi", "qwen")
+    qwen.replies = [claude([NEWS], "tool_use"), filtered("Output")]  # its own reply was refused, so leaving out news is no use
+    with pytest.raises(TraderError, match="content filter"):
+        talk("hi", "qwen")
+    assert len(qwen.requests) == 3
+
+
+def test_a_review_loses_only_the_headlines_around_a_refused_one(qwen, monkeypatch):
+    asked = []
+
+    def pick(provider, model, stories, already):
+        ids = [n["id"] for n in stories]
+        asked.append(ids)
+        if 30 in ids:
+            problem = TraderError("no")
+            problem.filtered = True
+            raise problem
+        return [review.Highlight(title=f"From {ids[0]}", why="w", news_ids=[ids[0]], symbols=[], strength=3, study=False)]
+    monkeypatch.setattr(review, "_pick", pick)
+    monkeypatch.setattr("trader.notes.cite", lambda *a: [])
+    assert review.run("qwen")["highlights"] == 3
+    left = review.status()["left_out"]
+    assert left == {"count": 5, "of": 40, "by": "Qwen"} and asked[0] == list(range(1, 41)) and len(asked) == 7
+    assert db.get_setting("notes_seen") == 40
+
+
+def test_ideas_are_filed_without_the_headlines_when_those_are_refused(qwen):
+    qwen.replies = [filtered(), claude([{"type": "tool_use", "id": "f", "name": "finish", "input": {}}], "tool_use")]
+    assert passes.file_reply("qwen", "Nothing today.") == []
+    assert "Headline 1" in sent(qwen, 0) and "Headline 1" not in sent(qwen, 1) and "Nothing today." in sent(qwen, 1)

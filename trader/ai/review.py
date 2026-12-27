@@ -17,6 +17,8 @@ from .providers import PROVIDERS
 HEADLINES = 250
 FINALISTS = 3
 TRIES = 3  # for the filter
+MOST = 6  # highlights in one review
+SMALLEST, MOST_PARTS = 8, 24  # headlines that are left out together, and requests, when a content filter refuses some
 STEPS = 5  # for one study
 HOURS = (1, 3, 6)
 _reviewing = threading.Lock()
@@ -103,10 +105,10 @@ def filter_model(provider_name: str) -> str:
 
 # ---- Step one: filter ----
 
-def _pick(provider, model: str, stories: list[dict]) -> list[Highlight]:
+def _pick(provider, model: str, stories: list[dict], already: list[str]) -> list[Highlight]:
     given = {n["id"] for n in stories}
     watched = ", ".join(f"{w['symbol']} ({w['name']})" for w in news.watchlist())
-    history = [provider.user(f"The investor watches: {watched}\n\n<earlier_highlights>\n{json.dumps(highlights.recent(), ensure_ascii=False)}\n</earlier_highlights>\n\n"
+    history = [provider.user(f"The investor watches: {watched}\n\n<earlier_highlights>\n{json.dumps([*already, *highlights.recent()], ensure_ascii=False)}\n</earlier_highlights>\n\n"
                              f"<headlines>\n{brief(stories, 160)}\n</headlines>")]
     for _ in range(TRIES):
         turn = spend.ask(provider, model, FILTER, [_tool("pick_highlights", PickHighlights)], history)
@@ -125,6 +127,26 @@ def _pick(provider, model: str, stories: list[dict]) -> list[Highlight]:
                 results.append((call, {"error": str(e)}, True))
         history.append(provider.results(results))
     raise TraderError("The model that filters the news didn't give a usable answer. Try again, or choose another one in Settings.")
+
+
+def _pick_all(provider, model: str, stories: list[dict]) -> tuple[list[Highlight], int]:
+    """The highlights, and how many headlines were left out. When the service's content filter refuses the headlines, they are sent in
+    smaller and smaller parts, so that only the few around the refused one are lost."""
+    waiting, picked, left_out = [stories], [], 0
+    for _ in range(MOST_PARTS):
+        if not waiting:
+            break
+        part = waiting.pop(0)
+        try:
+            picked += _pick(provider, model, part, [h.title for h in picked])
+        except TraderError as e:
+            if not e.filtered:
+                raise
+            if len(part) <= SMALLEST:
+                left_out += len(part)
+            else:
+                waiting += [part[:len(part) // 2], part[len(part) // 2:]]
+    return sorted(picked, key=lambda h: -h.strength)[:MOST], left_out + sum(map(len, waiting))
 
 
 # ---- Step two: study the finalists ----
@@ -230,8 +252,9 @@ def run(provider_name: str, notify: bool = False) -> dict:
         provider, strong = chat.provider_for(provider_name, "news_filter"), chat.model_for(provider_name)
         news.refresh_if_stale(wait=True)
         started, stories, count = db.now(), fresh_stories(), {"highlights": 0, "ideas": 0, "notes": 0}
+        left_out = 0
         if stories:
-            picked = sorted(_pick(provider, filter_model(provider_name), stories), key=lambda h: -h.strength)
+            picked, left_out = _pick_all(provider, filter_model(provider_name), stories)
             count["highlights"] = len(picked)
             db.set_setting("notes_seen", max(n["id"] for n in stories))
             finalists = [h for h in picked if h.study and h.symbols][:FINALISTS]
@@ -256,6 +279,7 @@ def run(provider_name: str, notify: bool = False) -> dict:
                 _tell(picked, count["ideas"])
         db.set_setting("notes_at", started)
         db.set_setting("notes_error", None)
+        db.set_setting("notes_left_out", {"count": left_out, "of": len(stories), "by": provider.label} if left_out else None)
         highlights.tidy()
         return count
     finally:
@@ -275,7 +299,7 @@ def status() -> dict:
     for i in items:
         if i["state"] == "studying" and not running:  # Trader was closed halfway
             i["state"], i["detail"] = "problem", "Trader closed before the study was done."
-    return {"items": items, "reviewed": db.get_setting("notes_at"), "running": running, "error": db.get_setting("notes_error"),
+    return {"items": items, "reviewed": db.get_setting("notes_at"), "running": running, "error": db.get_setting("notes_error"), "left_out": db.get_setting("notes_left_out"),
             "hours": auto.get("hours", 6) if auto.get("on") else 0, "spent": spend.today(), "limit": spend.limit()}
 
 
