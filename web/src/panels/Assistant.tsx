@@ -145,7 +145,7 @@ export function Assistant({ ideas = IDEAS }: { ideas?: string[] }) {
   const fresh = () => { if (running) return; memory = { chatId: null, messages: [], provider: null }; setChats(null); push(); };
   const open = (c: Chat) => attempt(async () => { const r = await api(`chats/${c.id}`); memory = { chatId: c.id, messages: r.view, provider: r.provider }; setChats(null); push(); });
   if (!ready.length) return (
-    <div className="empty tall"><Icon name="spark" size={28} /><h3>Connect an AI to use the assistant</h3><p>Add your own Anthropic, Gemini or Qwen API key. It can then read charts, build and test strategies, and trade in simulation.</p><Button kind="primary" onClick={() => s.set({ view: "settings" })}>Add an API key</Button></div>
+    <div className="empty tall"><Icon name="spark" size={28} /><h3>Connect an AI to use the assistant</h3><p>Add your own Anthropic, Gemini, OpenAI or Qwen API key. It can then read charts, build and test strategies, and trade in simulation.</p><Button kind="primary" onClick={() => s.set({ view: "settings" })}>Add an API key</Button></div>
   );
   return (
     <div className="assistant">

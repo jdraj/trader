@@ -9,7 +9,7 @@ from keyring.errors import KeyringError
 from . import db
 
 SERVICE = "trader-app"
-PROVIDERS = ("anthropic", "gemini", "qwen")
+PROVIDERS = ("anthropic", "gemini", "openai", "qwen")
 
 
 def _file():

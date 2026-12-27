@@ -1,7 +1,7 @@
 # Trader
 
 A personal trading workspace that runs on your own computer: charts, strategy testing, simulation accounts, and an AI
-assistant that uses your own Anthropic, Gemini or Qwen key.
+assistant that uses your own Anthropic, Gemini, OpenAI or Qwen key.
 
 Trading is simulated unless you connect [Moomoo](#connect-moomoo). Real-money orders are off until you switch them on, and each
 one waits for your approval.
@@ -33,7 +33,7 @@ The first start takes a few minutes while it installs what it needs. After that 
 `http://127.0.0.1:8787`. Keep the terminal window open while you use the app, and press Ctrl+C there to stop it.
 
 To use the assistant, open **Settings** and add a key from [Claude Console](https://platform.claude.com/settings/keys) or
-[Google AI Studio](https://aistudio.google.com/apikey), or a [Qwen Cloud](#use-qwen) key. You pay the provider directly for what you use. Everything else
+[Google AI Studio](https://aistudio.google.com/apikey), [OpenAI](#use-chatgpt), or a [Qwen Cloud](#use-qwen) key. You pay the provider directly for what you use. Everything else
 works without a key.
 
 ## What it does
@@ -104,7 +104,7 @@ March low to the June high".
 
 Open **Ideas and news, Highlights** and click **Review now**, or choose how often Trader should do it by itself while it's running.
 
-- A cheap model (Claude Haiku 5.5, Qwen3.8 Flash, or a small Gemini) reads up to 250 new headlines and picks at most six. The model you chose for the assistant then studies
+- A cheap model (Claude Haiku 5.5, GPT-6 Luna, Qwen3.8 Flash, or a small Gemini) reads up to 250 new headlines and picks at most six. The model you chose for the assistant then studies
   up to three of those, and ends with a trade idea, a note, or nothing. You can change both models in Settings.
 - Trader refuses an idea without a source, a stop loss and a target, one that rests on forum posts alone, and one where the price has already moved half
   of the way to the target or far more than on a normal day. If the market hasn't traded since the news, the idea says so.
@@ -115,6 +115,15 @@ Open **Ideas and news, Highlights** and click **Review now**, or choose how ofte
   estimate from the size of the requests and the prices in December 2026.
 - The daily limit starts at 0.50 US dollars. Trader works out the cost from the tokens used, and stops before a request that could go over. If a model declines
   a request and another one takes over, that one can go slightly over. Set a limit with your AI provider too if you want a guarantee.
+
+## Use ChatGPT
+
+Create a key on [OpenAI's platform](https://platform.openai.com/api-keys) and paste it under **Settings, AI assistant**. A ChatGPT subscription doesn't
+include API use, so add credit under Billing there first. Trader starts with GPT-6.2 Sol and filters the news with GPT-6 Luna. You can choose any GPT-5 or
+newer model your account has. The token tracker knows the prices of GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra and GPT-6 Luna, and assumes a high price for others.
+Trader asks OpenAI not to store the conversations for later use through its API.
+
+If OpenAI refuses something because of its usage rules, Trader leaves out the news it had looked up and says so, as it does for Qwen.
 
 ## Use Qwen
 
