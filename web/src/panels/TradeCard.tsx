@@ -80,7 +80,7 @@ function SuggestionCard({ id }: { id: number }) {
   return (
     <section className="trade-card" aria-label={`Suggested trade: ${verb} ${v.symbol}`}>
       <header><b><span className={buy ? "up" : "down"}>{verb}</span> {v.symbol}</b><small className="muted">{v.name !== v.symbol && v.name}</small></header>
-      <dl className="levels">
+      <dl className="card-levels">
         <div><dt>{v.type === "market" ? (p ? "Price now" : "Suggested at") : v.type === "limit" ? "Limit" : "Trigger"}</dt><dd>{price(entry)}</dd><small>{v.type === "market" ? v.currency : p ? `now ${price(p.price)}` : v.currency}</small></div>
         {v.stop_loss && <div><dt>Stop loss</dt><dd>{price(v.stop_loss)}</dd><small className="down">{away(v.stop_loss)}</small></div>}
         {v.take_profit && <div><dt>Take profit</dt><dd>{price(v.take_profit)}</dd><small className="up">{away(v.take_profit)}</small></div>}
