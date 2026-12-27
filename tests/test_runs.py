@@ -2,7 +2,7 @@
 import pandas as pd
 import pytest
 from conftest import bars
-from fake_opend import PAPER, REAL, STOP, FakeOpenD
+from fake_opend import PAPER, REAL, STOP, FakeOpenD, byhand
 from fastapi.testclient import TestClient
 
 from trader import alerts, broker, db, live, market, runs, strategies
@@ -64,6 +64,7 @@ class World:
 def w(monkeypatch):
     monkeypatch.setattr(broker, "_link", broker.Link())
     server = FakeOpenD()
+    server.worth = 10_000_000
     broker.configure(on=True, port=server.port, real=True, largest=100_000, day_loss=1e6)
     yield World(monkeypatch, server)
     broker._link.close()
@@ -245,17 +246,43 @@ def test_the_loss_limit_counts_from_yesterdays_close(w):
 
 def test_stop_everything(w):
     w.opend.fill = False
-    start()
+    start(REAL)
     t = w.next_day(110)
     broker.approve(t["id"])
-    mine = broker.create(PAPER, "AAPL", "buy", "limit", 1, 90)
+    mine = broker.create(REAL, "AAPL", "buy", "limit", 1, 90, 85)
+    s = strategies.save("Paper", strategies.parse(SPEC), "you")
+    runs.start(s["id"], PAPER, "AAPL", "1d", 1100)
+    paper = broker.create(PAPER, "AAPL", "buy", "limit", 1, 90)
+    other = broker.approve(broker.create(PAPER, "AAPL", "buy", "limit", 2, 90)["id"])
+    byhand(w.opend, "BUY", "AAPL", 3, 95, open=True)  # in Moomoo's own app
+    byhand(w.opend, "SELL", "MSFT", 3, 95, open=True)
     client = TestClient(app, base_url="http://localhost")
-    assert client.get("/api/busy").json()["runs"] == 1
+    assert client.get("/api/busy").json()["real"]
     r = client.post("/api/stop-everything").json()
-    assert r == {"simulation": 0, "moomoo": 1, "withdrawn": 1, "cancelled": 1, "problems": []}
-    assert broker.ticket(mine["id"])["status"] == "dismissed" and w.opend.orders[0][0].orderStatus == 15
+    assert r == {"strategies": 1, "withdrawn": 1, "cancelled": 2, "problems": []}
+    assert broker.ticket(mine["id"])["status"] == "dismissed" and [o.orderStatus for o, _ in w.opend.orders] == [15, 5, 15, 5]
+    assert broker.ticket(paper["id"])["status"] == "waiting"
     w.look()
-    assert broker.ticket(t["id"])["status"] == "cancelled" and not run()["active"]
+    assert broker.ticket(t["id"])["status"] == "cancelled" and broker.ticket(other["id"])["status"] == "sent"
+    assert {r["env"]: r["active"] for r in runs.listing()} == {"real": False, "paper": True}
+
+
+def test_stop_everything_keeps_a_buy_that_closes_a_short_and_says_when_moomoo_is_gone(w):
+    w.opend.positions, w.opend.shorts = [("TSLA", 2, 5)], {"TSLA"}
+    byhand(w.opend, "BUY", "TSLA", 5, 120, open=True)
+    assert runs.stop_everything()["cancelled"] == 0 and w.opend.orders[0][0].orderStatus == 5
+    broker.configure(port=1)
+    assert "isn't running" in runs.stop_everything()["problems"][0]
+
+
+def test_a_signal_beyond_the_real_money_limits_is_skipped_until_the_next_bar(w):
+    broker.configure(risk_trade=0.0001)
+    start(REAL)
+    assert w.next_day(110) is None and run()["message"].startswith("Buy signal, but skipped.") and titles() == ["Skipped a buy signal for AAPL"]
+    w.look()
+    assert len(titles()) == 1
+    broker.configure(risk_trade=1)
+    assert w.next_day(111)["side"] == "buy"
 
 
 def test_what_cannot_run(w):

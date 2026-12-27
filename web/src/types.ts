@@ -78,14 +78,18 @@ export interface NoteGroup { key: string; symbol: string | null; name: string; v
 export interface NoteList { items: NoteGroup[]; averages: Record<NoteView, number | null> }
 export interface BrainStatus { connected: boolean; stored_in: string | null; repo: string; ready: boolean; checking: boolean; updated: number | null; problems: Record<string, string>; message: string | null; tables: { name: string; rows: number; updated: number }[] }
 export interface MoomooAccount { id: string; real: boolean; shares: boolean; options: boolean; label: string; markets: string[]; currency: string }
-export interface MoomooStatus { on: boolean; port: number; real: boolean; real_options: boolean; largest: number; day_loss: number; connected: boolean; message: string | null; accounts: MoomooAccount[]; waiting: number }
+export interface MoomooStatus { on: boolean; port: number; real: boolean; real_options: boolean; largest: number; day_loss: number; risk_trade: number; risk_share: number; risk_open: number; real_day_loss: number; real_week_loss: number; loss_streak: number; connected: boolean; message: string | null; accounts: MoomooAccount[]; waiting: number }
 export interface MoomooPosition { symbol: string; code: string; name: string; qty: number; can_sell: number; cost: number | null; last: number | null; value: number | null; gain: number | null; currency: string; side: string }
 export interface MoomooOrder { id: string; symbol: string; name: string; side: "buy" | "sell"; type: string; qty: number; price: number | null; trigger: number | null; filled: number; fill_price: number | null; status: string; open: boolean; time: string; currency: string; message: string | null }
 export interface MoomooDetail extends MoomooAccount { total: number | null; cash: number | null; invested: number | null; power: number | null; positions: MoomooPosition[]; orders: MoomooOrder[] }
 export interface Run { id: number; account: string; env: "real" | "paper"; label: string; name: string; symbol: string; currency: string; interval: string; budget: number; active: boolean; message: string; created: number; held: number; result: number | null; waiting: { id: number } | null; prices: string | null }
 export interface RunDay { result: number | null; hit: boolean }
 export interface RunList { runs: Run[]; today: { limit: number; paper: RunDay; real: RunDay } }
-export interface Busy { automations: number; runs: number; stops: number; waiting: number; buying: number }
+export interface Busy { automations: number; runs: number; stops: number; waiting: number; buying: number; real: boolean }
+/** The last checks of a real buy. `refused` stops it, and `accept` needs the user to type `phrase`. */
+export interface OrderChecks { rows: { name: string; percent: number; limit: number; over: boolean }[]; refused: string[]; accept: string[]; notes: string[]; warnings: string[]; phrase: string }
+interface LossLimit { result: number; percent: number; limit: number; hit: boolean }
+export interface AccountLimits { open: { percent: number; limit: number; loose: number }; losses: { day: LossLimit; week: LossLimit; streak: { count: number; limit: number; hit: boolean } } | null; problem: string | null; paused: string | null }
 export interface LiveTicket {
   id: number; account: string; env: "real" | "paper"; label: string; symbol: string; name: string; currency: string; side: "buy" | "sell"; type: "market" | "limit"; qty: number; price: number; price_source: string;
   stop_loss: number | null; reason: string | null; source: string; created: number; status: "waiting" | "sending" | "sent" | "filled" | "cancelled" | "failed" | "unclear" | "dismissed" | "expired"; message: string | null;

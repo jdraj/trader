@@ -6,7 +6,7 @@ places it. For Moomoo it writes a ticket, which still needs the approval dialog 
 import math
 import threading
 
-from . import broker, db, live, market, options, paper
+from . import broker, db, guard, live, market, options, paper
 from .errors import TraderError
 from .strategy import Costs, costs_for
 
@@ -107,7 +107,7 @@ def get(suggestion_id: int, account: str | None = None, prefer: str | None = Non
 
 def _plan(s: dict, key: str) -> dict:
     """The size and the figures for one account, at the price right now."""
-    sign, notes, problem = 1 if s["side"] == "buy" else -1, [], None
+    sign, notes, problem, room = 1 if s["side"] == "buy" else -1, [], None, math.inf
     moomoo = key.startswith("m")
     info = market.candles(s["symbol"], "1m")[1]
     now = broker.quote(s["symbol"])["price"] if moomoo else _now(s["symbol"])
@@ -120,6 +120,8 @@ def _plan(s: dict, key: str) -> dict:
         if a["real"]:
             spend = min(spend, broker.config()["largest"] / broker.in_ringgit(1, s["currency"]))
         most = spend / entry
+        if a["real"] and sign > 0:
+            room = 0.98 * guard.fits(guard.book(a), s["symbol"], entry, s["stop_loss"])  # the price moves a little until the order is approved
         held = sum(p["qty"] * (-1 if p["side"] == "SHORT" else 1) for p in a["positions"] if p["symbol"] == s["symbol"])
         if a["real"] and not broker.config()["real"]:
             problem = "Real-money orders are switched off. You can allow them in Settings, under Moomoo."
@@ -144,7 +146,9 @@ def _plan(s: dict, key: str) -> dict:
         if problem is None and s["stop_loss"] is None:
             problem = f"You hold no {s['symbol']} in this account, so there is nothing to sell."
         wanted = s["qty"] or (equity * s["risk_percent"] / 100 / abs(entry - s["stop_loss"]) if s["stop_loss"] and entry != s["stop_loss"] else 0)
-        qty = max(0, round(math.floor(min(wanted, most) / lot + 1e-9) * lot, 8))
+        if room < 0.97 * min(wanted, most):
+            notes.append("The quantity is smaller, to stay within your limits for real money.")
+        qty = max(0, round(math.floor(min(wanted, most, room) / lot + 1e-9) * lot, 8))
         if not qty and not problem:
             notes.insert(0, f"One lot of {lot:g} is more than this account can buy or than {s['risk_percent']:g}% risk allows." if lot >= 1 else "This account has no buying power left.")
     if s["type"] == "market" and abs(now / s["seen"] - 1) > MOVED:
@@ -172,7 +176,7 @@ def place(suggestion_id: int, account: str, qty: float, seen: float) -> dict:
         opens = not p["holding"]
         if account.startswith("m"):
             real = next(a["real"] for a in broker.accounts() if a["id"] == account[1:])
-            t = broker.create(account[1:], s["symbol"], s["side"], s["type"], qty, s["price"], s["stop_loss"] if real and opens else None, s["reason"], "ai")
+            t = broker.create(account[1:], s["symbol"], s["side"], s["type"], qty, s["price"], s["stop_loss"] if real and opens else None, s["reason"], "ai", seen=s["seen"])
             db.run("UPDATE suggestions SET ticket_id=?, order_id=NULL WHERE id=?", (t["id"], suggestion_id))
         else:
             o = paper.place(int(account), s["symbol"], s["side"], s["type"], qty, s["price"], s["stop_loss"] if opens else None, s["take_profit"] if opens else None, source="ai")

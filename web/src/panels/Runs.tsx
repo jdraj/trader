@@ -64,16 +64,16 @@ export function Runs({ rows, reload }: { rows: Run[]; reload: () => void }) {
     {ask && <Confirm title={`Stop ${ask.name}?`} text={`It holds ${qty(ask.held)} ${ask.symbol}. They stay in your account${ask.env === "real" ? ", with the stop loss that's at Moomoo" : ". Trader keeps watching their stop loss, if there is one"}, but its exit rule and take profit no longer work.`} action="Stop strategy" onClose={() => setAsk(null)} onYes={() => stop(ask)} />}</>;
 }
 
-/** Shows only while there is something to stop. */
+/** For real money only. Shows while real orders are allowed or something real is still under way. */
 export function StopEverything() {
   const s = useApp(), b = s.busy, [ask, setAsk] = useState(false);
-  if (!b || !(b.automations + b.runs + b.waiting + b.buying)) return null;
+  if (!b?.real) return null;
   const go = () => attempt(async () => {
-    const r = await api<{ simulation: number; moomoo: number; withdrawn: number; cancelled: number; problems: string[] }>("stop-everything", "POST");
+    const r = await api<{ strategies: number; withdrawn: number; cancelled: number; problems: string[] }>("stop-everything", "POST");
     s.loadMoomoo().catch(() => {}); s.loadAccounts().catch(() => {});
-    if (r.problems.length) throw new Error(`Strategies are stopped, but check the Moomoo app: ${r.problems.join(" ")}`);
-    s.toast(`Everything is stopped: ${r.simulation + r.moomoo} strategies, ${r.withdrawn + r.cancelled} orders`);
+    if (r.problems.length) throw new Error(`Real-money strategies are stopped, but check the Moomoo app: ${r.problems.join(" ")}`);
+    s.toast(r.strategies + r.withdrawn + r.cancelled ? `Real-money trading is stopped: ${r.strategies} ${r.strategies === 1 ? "strategy" : "strategies"}, ${r.withdrawn + r.cancelled} ${r.withdrawn + r.cancelled === 1 ? "order" : "orders"}` : "No real-money strategies or orders were waiting");
   });
   return <><Button small kind="danger" icon="stop" onClick={() => setAsk(true)}>Stop everything</Button>
-    {ask && <Confirm title="Stop everything?" text="This stops every strategy, in simulation and on Moomoo, withdraws orders waiting for your approval, and cancels buys Moomoo hasn't filled yet. Shares you hold and their stop losses stay. Alerts keep working." action="Stop everything" onClose={() => setAsk(false)} onYes={go} />}</>;
+    {ask && <Confirm title="Stop everything with real money?" text="This stops every strategy on your real account, withdraws its orders waiting for your approval, and cancels buys that haven't filled yet, also those you placed in the Moomoo app. What you hold and its stop losses stay. Simulation and Paper Trading keep running." action="Stop everything" onClose={() => setAsk(false)} onYes={go} />}</>;
 }

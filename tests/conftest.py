@@ -4,14 +4,17 @@ import pandas as pd
 import pytest
 from keyring.backends.fail import Keyring as NoKeyring
 
-from trader import db, market
+from trader import company, db, guard, market
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
     keyring.set_keyring(NoKeyring())
+    monkeypatch.setattr(company, "next_report", lambda symbol: None)
     market._cache.clear()
+    guard._past.clear()
+    guard._next = 0.0
 
 
 def bars(rows, start="2024-01-01", freq="D", tz="UTC"):

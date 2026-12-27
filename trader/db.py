@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS tickets(
   price_source TEXT NOT NULL, stop_loss REAL, reason TEXT, source TEXT NOT NULL, created REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'waiting', message TEXT, sent REAL, order_id TEXT, filled REAL NOT NULL DEFAULT 0, fill_price REAL,
   stop_state TEXT, stop_order_id TEXT, stop_message TEXT, stop_tried REAL, stop_n INTEGER NOT NULL DEFAULT 0,
-  run_id INTEGER, bar REAL, watch_stop REAL, target REAL, why TEXT, expires REAL, multiplier REAL NOT NULL DEFAULT 1);
+  run_id INTEGER, bar REAL, watch_stop REAL, target REAL, why TEXT, expires REAL, multiplier REAL NOT NULL DEFAULT 1, seen REAL);
 CREATE TABLE IF NOT EXISTS suggestions(
   id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, name TEXT NOT NULL, currency TEXT NOT NULL, side TEXT NOT NULL, type TEXT NOT NULL,
   price REAL, seen REAL NOT NULL, stop_loss REAL, take_profit REAL, risk_percent REAL NOT NULL, qty REAL, account TEXT, reason TEXT NOT NULL,
@@ -115,7 +115,7 @@ CREATE TABLE IF NOT EXISTS alert_events(
 # Columns that tables made by an earlier version don't have yet.
 ADDED = {"journal_notes": {"verdict": "TEXT"}, "runs": {"prices": "TEXT"}, "chats": {"setup": "TEXT"}, "ideas": {"origin": "TEXT NOT NULL DEFAULT 'chat'", "since_news": "TEXT", "outcome": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
          "tickets": {"stop_n": "INTEGER NOT NULL DEFAULT 0", "run_id": "INTEGER", "bar": "REAL", "watch_stop": "REAL", "target": "REAL", "why": "TEXT", "expires": "REAL",
-                     "multiplier": "REAL NOT NULL DEFAULT 1"}}
+                     "multiplier": "REAL NOT NULL DEFAULT 1", "seen": "REAL"}}
 
 _ready: set[str] = set()
 

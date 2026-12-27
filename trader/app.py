@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, portfolio, research, runs, strategies, suggestions, world
+from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, guard, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, portfolio, research, runs, strategies, suggestions, world
 from .ai import chat, coach, planner, review, spend, usage
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
     alerts.tidy()
     announcements.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick), automation.Worker(review.tick), automation.Worker(brain.tick), automation.Worker(journal.tick, every=60),
+    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick, guard.tick), automation.Worker(review.tick), automation.Worker(brain.tick), automation.Worker(journal.tick, every=60),
                automation.Worker(alerts.tick, every=2), automation.Worker(announcements.tick, every=10), live.Feed()]
     for w in workers:
         w.start()
@@ -84,7 +84,8 @@ def busy():
     """What stops working if the app closes now, for the desktop app to mention before it quits."""
     running = sum(1 for a in automation.listing() if a["active"])
     return {"automations": running, "runs": db.row("SELECT COUNT(*) AS n FROM runs WHERE active=1")["n"], "stops": broker.stops_to_place(), "waiting": len(broker.tickets("waiting")),
-            "buying": db.row("SELECT COUNT(*) AS n FROM tickets WHERE side='buy' AND status IN ('sending','sent')")["n"]}
+            "buying": db.row("SELECT COUNT(*) AS n FROM tickets WHERE side='buy' AND status IN ('sending','sent')")["n"],
+            "real": broker.config()["real"] or bool(db.row("SELECT 1 FROM runs WHERE env='real' AND active=1 UNION SELECT 1 FROM tickets WHERE env='real' AND status IN ('waiting','sending','sent','unclear')"))}
 
 
 @app.post("/api/stop-everything")
@@ -605,6 +606,17 @@ class MoomooBody(BaseModel):
     real_options: bool | None = None
     largest: float | None = None
     day_loss: float | None = None
+    risk_trade: float | None = None
+    risk_share: float | None = None
+    risk_open: float | None = None
+    real_day_loss: float | None = None
+    real_week_loss: float | None = None
+    loss_streak: int | None = None
+
+
+class ApproveBody(BaseModel):
+    typed: str | None = Field(None, max_length=100)
+    seen: bool = False
 
 
 class TicketBody(BaseModel):
@@ -659,10 +671,20 @@ def moomoo_ticket(b: TicketBody):
 
 
 @app.post("/api/moomoo/tickets/{ticket_id}/approve")
-def moomoo_approve(ticket_id: int, request: Request):
+def moomoo_approve(ticket_id: int, request: Request, b: ApproveBody | None = None):
     if not request.headers.get("origin"):  # browsers always send it; a script on this computer usually doesn't
         raise TraderError("Orders can only be approved in the app.")
-    return broker.approve(ticket_id)
+    return broker.approve(ticket_id, b.typed if b else None, bool(b and b.seen))
+
+
+@app.get("/api/moomoo/tickets/{ticket_id}/checks")
+def moomoo_checks(ticket_id: int):
+    return guard.review(ticket_id)
+
+
+@app.get("/api/moomoo/accounts/{account_id}/limits")
+def moomoo_limits(account_id: str):
+    return guard.overview(account_id)
 
 
 @app.post("/api/moomoo/tickets/{ticket_id}/dismiss")
