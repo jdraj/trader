@@ -10,7 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from trader import db, keys, paper, study
-from trader.ai import chat
+from trader.ai import chat, spend
+from trader.ai.providers import stand_ins
 from trader.app import app
 from trader.errors import TraderError
 
@@ -20,11 +21,19 @@ class Server:
         self.requests, self.replies = [], []
         outer = self
 
+        self.models = []  # what Google says the key can use
+
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                text = json.dumps({"models": [{"name": f"models/{m}", "displayName": m, "supportedGenerationMethods": ["generateContent"]} for m in outer.models]})
+                self.answer(200, "application/json", text)
+
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.requests.append((self.path, dict(self.headers), body))
-                status, kind, text = outer.replies.pop(0)
+                self.answer(*outer.replies.pop(0))
+
+            def answer(self, status, kind, text):
                 self.send_response(status)
                 self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(text.encode())))
@@ -115,6 +124,71 @@ def test_gemini_tool_call_keeps_its_signature(server):
     assert len(declared) == len(chat.tools.definitions())
     talk("hello", "gemini", events[0]["id"])
     assert server.requests[2][2]["contents"][:3] == second
+
+
+BUSY = 503, "application/json", json.dumps({"error": {"code": 503, "message": "This model is currently experiencing high demand.", "status": "UNAVAILABLE"}})
+QUOTA = 429, "application/json", json.dumps({"error": {"code": 429, "message": "Quota", "status": "RESOURCE_EXHAUSTED"}})
+GEMINIS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-4-carbon", "gemini-3.5-flash"]
+
+
+def asked_models(server):
+    return [path.split("/models/")[1].split(":")[0] for path, _, _ in server.requests]
+
+
+@pytest.fixture
+def busy_gemini(server):
+    keys.save("gemini", "gemini-test-key")
+    db.set_setting("model_gemini", "gemini-3.8-flash")
+    server.models = GEMINIS
+    return server
+
+
+def test_another_gemini_answers_when_the_chosen_one_is_overloaded(busy_gemini):
+    server = busy_gemini
+    call = lambda i, sign: {"functionCall": {"name": "list_simulation_accounts", "args": {}, "id": i}, "thoughtSignature": sign}
+    server.replies = [gemini(call("c1", "YWJjZA==")), BUSY, QUOTA, gemini(call("c2", "ZWZnaA==")), gemini({"text": "None."}), gemini({"text": "Hi"})]
+    events = talk("accounts?", "gemini")
+    # once it has switched, it stays there for the rest of the answer
+    assert asked_models(server) == ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash"]
+    assert events[-1]["note"] == "gemini-3.8-flash was overloaded, so gemini-3.5-flash answered." and events[-1]["model"] == "gemini-3.5-flash"
+    signs = lambda n: [p["thoughtSignature"] for c in server.requests[n][2]["contents"] for p in c["parts"] if "thoughtSignature" in p]
+    skip = "skip_thought_signature_validator"
+    assert signs(1) == ["YWJjZA=="] and signs(3) == [skip] and signs(4) == [skip, "ZWZnaA=="]
+    assert talk("hello", "gemini", events[0]["id"])[-1]["note"] is None
+    assert asked_models(server)[-1] == "gemini-3.8-flash" and signs(5) == ["YWJjZA==", skip]
+
+
+def test_a_reply_that_broke_off_is_not_started_again_by_another_model(busy_gemini):
+    broken = json.loads(BUSY[2])
+    status, kind, text = gemini({"text": "Buy"})
+    busy_gemini.replies = [(status, kind, f"{text}data: {json.dumps(broken)}\r\n\r\n")]
+    with pytest.raises(TraderError, match="503"):
+        talk("hi", "gemini")
+    assert len(busy_gemini.requests) == 1
+
+
+def test_when_every_gemini_is_overloaded_it_says_so(busy_gemini):
+    busy_gemini.replies = [BUSY] * 4
+    with pytest.raises(TraderError, match="overloaded.*Try again") as e:
+        talk("hi", "gemini")
+    assert e.value.unbilled and asked_models(busy_gemini) == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+
+
+def test_a_quota_problem_does_not_switch_models(busy_gemini):
+    busy_gemini.replies = [QUOTA]
+    with pytest.raises(TraderError, match="quota"):
+        talk("hi", "gemini")
+    assert len(busy_gemini.requests) == 1
+
+
+@pytest.mark.parametrize("model,expected", [
+    ("gemini-3.1-pro-preview", ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]),
+    ("gemini-flash-latest", ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]),
+    ("gemini-3.5-flash-lite", []), ("gemini-5-unknown", ["gemini-3.5-flash-lite"]),
+    ("gemini-4-carbon", ["gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])])
+def test_a_stand_in_is_never_from_a_more_expensive_family(model, expected):
+    assert stand_ins(model, GEMINIS) == expected
+    assert all(spend.price(i) <= spend.price(model) for i in expected)
 
 
 def test_chat_from_an_older_version_still_works(server):

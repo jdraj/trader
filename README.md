@@ -82,6 +82,10 @@ works without a key.
 Symbols follow Yahoo Finance: `AAPL`, `1155.KL` (Bursa Malaysia), `0700.HK`, `D05.SI`, `BTC-USD`, `MYR=X`. Symbols starting
 with `DEMO:` are made-up prices for trying things out offline.
 
+**When Gemini is overloaded** (error 503), another Gemini model on the same key answers, here and in the automatic reviews. Trader never moves to a
+more expensive family (Flash can become another Flash or Flash-Lite, but not Pro), although prices differ a little between versions. The chat
+says under the reply which model answered, and your next question goes to the model you chose again.
+
 ## Analyze a chart
 
 Click **Analyze** above the chart. Then ask follow-up questions, or ask for something specific, such as "draw a Fibonacci retracement from the

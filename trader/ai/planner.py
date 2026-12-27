@@ -83,14 +83,15 @@ def _study(provider_name: str, ask: portfolio.Ask) -> int:
     given = {"investor": {**ask.model_dump(exclude={"wishes"}), "when_they_need_the_money": {"short": "within 3 years", "middle": "in 3 to 7 years", "long": "after more than 7 years"}[ask.years],
                           "free_to_invest": ask.amount - portfolio.MONTHS_ASIDE * (ask.spending or 0)}, "broad_funds": core["measured"]}
     history = [provider.user(f"<given>{json.dumps(given, ensure_ascii=False)}</given>\n<wishes>{ask.wishes or 'None'}</wishes>")]
-    made = None
+    made, by = None, model
     for _ in range(STEPS):
         try:
             turn = spend.ask(provider, model, PLANNER, definitions, history)
         except spend.LimitReached:
             if made:  # the figures stand on their own
-                return portfolio.save(ask, made, None, model)
+                return portfolio.save(ask, made, None, by)
             raise
+        by = turn.stood_in or by
         history.append(turn.message)
         if turn.stop != "tools" or not turn.calls:
             history.append(provider.user("Answer by calling a tool. End with finish."))
@@ -102,7 +103,7 @@ def _study(provider_name: str, ask: portfolio.Ask) -> int:
                     words = _checked(Finish, call.args)
                     if not made:
                         raise TraderError("Call build_portfolios first.")
-                    return portfolio.save(ask, made, words.model_dump(), model)
+                    return portfolio.save(ask, made, words.model_dump(), by)
                 if call.name == "build_portfolios":
                     made = portfolio.build(ask, _checked(BuildPortfolios, call.args).candidates)
                     result, bad = _shown(made), False
@@ -117,7 +118,7 @@ def _study(provider_name: str, ask: portfolio.Ask) -> int:
             results.append((call, result, bad))
         history.append(provider.results(results))
     if made:
-        return portfolio.save(ask, made, None, model)
+        return portfolio.save(ask, made, None, by)
     raise TraderError("The AI didn't arrive at a portfolio. Try again, or choose another model in Settings.")
 
 
