@@ -67,6 +67,12 @@ def test_links_into_the_home_network_are_refused(monkeypatch):
             web.get(url)
 
 
+def test_a_site_blocked_by_the_provider_is_named(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port: [(0, 0, 0, "", ("175.139.142.25", 0))])
+    with pytest.raises(TraderError, match="gamma-api.polymarket.com appears to be blocked by your internet provider"):
+        odds.markets()
+
+
 def test_cache_falls_back_to_the_last_good_answer():
     def broken():
         raise TraderError("down")

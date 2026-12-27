@@ -13,6 +13,7 @@ from .errors import TraderError
 
 AGENT = "trader-app/1.0 (personal desktop feed reader)"
 MAX_BYTES = 8_000_000
+BLOCKED = "175.139.142.25"  # where Malaysian internet providers send lookups for sites the regulator, MCMC, has blocked; it never answers
 
 
 def _check(url: str) -> None:
@@ -24,6 +25,8 @@ def _check(url: str) -> None:
         found = {a[4][0] for a in socket.getaddrinfo(parts.hostname, None)}
     except (OSError, UnicodeError):
         return  # can't be looked up here, so the request itself will fail or go through a proxy
+    if BLOCKED in found:
+        raise TraderError(f"{parts.hostname} appears to be blocked by your internet provider. The rest of Trader isn't affected.")
     if any(not ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
         raise TraderError("That address is on a private network.")
 
