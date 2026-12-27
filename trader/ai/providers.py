@@ -302,6 +302,8 @@ class QwenProvider(AnthropicProvider):
     default_model = "qwen4-max"
     filter_model = "qwen3.8-flash"
     URL = "https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic"
+    WITHHELD = json.dumps({"left_out": "The content filter of the AI service refused these results, so the app left them out. Don't look the same thing up again. "
+                                       "Answer from what you do have, and tell the user what is missing."})
     # Listed here, because no address that lists the models is documented for this protocol.
     MODELS = {"qwen4-max": "Qwen4 Max", "qwen3.8-max": "Qwen3.8 Max", "qwen3.8-flash": "Qwen3.8 Flash"}
 
@@ -313,6 +315,11 @@ class QwenProvider(AnthropicProvider):
 
     def _explain(self, e) -> TraderError:
         a, text = self.sdk, str(getattr(e, "message", ""))
+        if "datainspectionfailed" in text.lower().replace("_", ""):
+            problem = TraderError("Qwen's content filter refused this. It can react to ordinary news, for example about politics or conflict. "
+                                  "Ask something else, or use another AI service for it.")
+            problem.filtered = "output data" not in text.lower()  # leaving something out doesn't help when it was Qwen's own reply
+            return problem
         if "FreeTierOnly" in text or "free tier" in text.lower() or "free quota" in text.lower():
             return TraderError("The free tokens for this Qwen model are used up. Choose another Qwen model in Settings, or switch off \"Free quota only\" in "
                                "Qwen Cloud, after which you pay for what you use.")
@@ -337,6 +344,20 @@ class QwenProvider(AnthropicProvider):
             self.client.messages.create(model=self.filter_model, max_tokens=16, thinking={"type": "disabled"}, messages=[self.user("Say OK.")])
         except self.sdk.APIError as e:
             raise self._explain(e) from e
+
+    def withhold(self, history: list[dict], names: tuple[str, ...], everything: bool = False) -> bool:
+        """Takes the results of these tools out of the history: those in the newest message that has any, or all of them.
+        Says whether there was anything left to take out."""
+        called = {b["id"]: b["name"] for m in history if m["role"] == "assistant" for b in m["content"] if b["type"] == "tool_use"}
+        found = False
+        for i in range(len(history) - 1, -1, -1):
+            wanted = [b["type"] == "tool_result" and called.get(b["tool_use_id"]) in names and b["content"] != self.WITHHELD for b in history[i]["content"]]
+            if any(wanted):
+                history[i] = {**history[i], "content": [{**b, "content": self.WITHHELD} if w else b for b, w in zip(history[i]["content"], wanted, strict=True)]}
+                found = True
+                if not everything:
+                    break
+        return found
 
     def _open(self, model, system, tools, history, max_tokens):
         mark = {"cache_control": {"type": "ephemeral"}}

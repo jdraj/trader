@@ -124,6 +124,9 @@ like this one. The Token Plan's `auto` model isn't offered either. Checking a ke
 
 New accounts reportedly get free tokens for each model for 90 days, after which Qwen charges for use. To avoid a bill, switch on **Free quota only** in Qwen Cloud.
 
+Qwen's content filter refuses some requests, sometimes because of an ordinary headline. Trader then leaves out the news results it had just looked up,
+answers from the rest, and says so under the reply. In a news review it narrows the refused headlines down to small groups, leaves those out, and shows how many.
+
 ## Token tracker
 
 **Settings, Token tracker** shows for each model how many tokens it read and wrote, how long it took, what it cost and how often it failed, in total
