@@ -104,6 +104,7 @@ async function mayClose(action) {
   if (busy?.automations) lines.push(busy.automations === 1 ? "A strategy is trading a simulation account. It pauses until you open Trader again."
     : `${busy.automations} strategies are trading simulation accounts. They pause until you open Trader again.`);
   if (busy?.runs) lines.push(`${busy.runs === 1 ? "A strategy is" : `${busy.runs} strategies are`} watching your Moomoo account. Until you open Trader again, no orders are written, and stop losses on a Moomoo Paper Trading account aren't watched.`);
+  if (busy?.plans) lines.push(`${busy.plans === 1 ? "A step plan is" : `${busy.plans} step plans are`} watching prices. Until you open Trader again, no steps are written, and stop losses of plans on a Moomoo Paper Trading account aren't watched.`);
   if (!lines.length) return true;
   const { response } = await dialog.showMessageBox(...(win.isVisible() ? [win] : []), { type: "warning", title: "Trader", message: `${action} Trader now?`, detail: lines.join("\n\n"), buttons: [action, "Keep open"], defaultId: 1, cancelId: 1 });
   return response === 0;

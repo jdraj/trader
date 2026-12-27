@@ -5,8 +5,9 @@ import { attempt, useApp } from "../store";
 import type { Costs, Instrument, Order } from "../types";
 import { Button, Field, NumberInput, Segmented, Select } from "../ui";
 import { LiveOrder } from "./Moomoo";
+import { PlanForm } from "./Plans";
 
-export interface Draft { side: "buy" | "sell"; type: "market" | "limit" | "stop"; qty: number | null; price: number | null; stop: number | null; target: number | null }
+export interface Draft { side: "buy" | "sell"; type: "market" | "limit" | "stop" | "plan"; qty: number | null; price: number | null; stop: number | null; target: number | null }
 export const emptyDraft: Draft = { side: "buy", type: "market", qty: null, price: null, stop: null, target: null };
 
 export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Instrument; last?: number; draft: Draft; setDraft: (d: Draft) => void }) {
@@ -25,6 +26,9 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
   const live = s.moomoo?.accounts.find((a) => a.id === s.brokerId && a.shares);
   const picker = <Field label="Account"><Select wide label="Account" value={live ? `m${live.id}` : String(account?.id ?? "")} onChange={(v) => s.set(v.startsWith("m") ? { brokerId: v.slice(1) } : { brokerId: null, accountId: +v })}
     options={[...s.accounts.map((a) => [String(a.id), `Simulation: ${a.name} (${a.currency})`] as const), ...(s.moomoo?.accounts ?? []).filter((a) => a.shares).map((a) => [`m${a.id}`, a.label] as const)]} /></Field>;
+  const types = <Segmented label="Order type" value={draft.type} onChange={(type) => up({ type, side: "buy", price: null })} options={[["market", "Market"], ["limit", "Limit"], ...(live ? [] : [["stop", "Stop"] as const]), ["plan", "Step plan"]]} />;
+  if (draft.type === "plan" && live && !live.real) return <PlanForm where="moomoo" account={live.id} currency={instrument.currency} picker={picker} types={types} instrument={instrument} />;
+  if (draft.type === "plan" && !live && account) return <PlanForm where="sim" account={String(account.id)} currency={account.currency} picker={picker} types={types} instrument={instrument} />;
   if (live) return <LiveOrder account={live} picker={picker} instrument={instrument} last={last} draft={draft} up={up} />;
   if (!account) return <p className="empty">Create a simulation account first, under Accounts.</p>;
   const entry = draft.type === "market" ? last : draft.price ?? last, sign = draft.side === "buy" ? 1 : -1;
@@ -53,7 +57,7 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
     <form className="ticket" onSubmit={(e) => { e.preventDefault(); send(); }}>
       {picker}
       <div className="sides" role="group" aria-label="Side"><button type="button" className="buy" aria-pressed={draft.side === "buy"} onClick={() => up({ side: "buy", stop: null, target: null })}>Buy</button><button type="button" className="sell" aria-pressed={draft.side === "sell"} onClick={() => up({ side: "sell", stop: null, target: null })}>Sell</button></div>
-      <Segmented label="Order type" value={draft.type} onChange={(type) => up({ type, price: type === "market" ? null : draft.price ?? Number(last.toPrecision(6)) })} options={[["market", "Market"], ["limit", "Limit"], ["stop", "Stop"]]} />
+      <Segmented label="Order type" value={draft.type} onChange={(type) => up({ type, price: type === "market" || type === "plan" ? null : draft.price ?? Number(last.toPrecision(6)) })} options={[["market", "Market"], ["limit", "Limit"], ["stop", "Stop"], ["plan", "Step plan"]]} />
       {draft.type !== "market" && <Field label={draft.type === "limit" ? "Limit price" : "Trigger price"} info={draft.type === "limit" ? "Fills at this price or better." : "Becomes a market order once price reaches this level. The fill can be worse than the trigger."}><NumberInput label="Price" value={draft.price} min={0} onChange={(v) => up({ price: v })} unit={instrument.currency} /></Field>}
       <div className="pair">
         <Field label="Stop loss"><NumberInput label="Stop loss" value={draft.stop} min={0} onChange={(v) => up({ stop: v })} placeholder="None" /></Field>

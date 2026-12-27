@@ -407,6 +407,8 @@ def in_ringgit(value: float, currency: str) -> float:
 def _check(t: dict, a: dict, typed: str | None = None, seen: bool = False, sending: bool = False) -> None:
     """Rules an order must pass both when it is written and again when it is approved."""
     c, place = config(), t["code"].split(".")[0]
+    if a["real"] and t.get("plan_id"):
+        raise TraderError("Step plans can't use real money.")
     option = options.parse(t["symbol"])
     if option and not a["options"]:
         raise TraderError(f"{a['label']} can't trade options. " + ("Choose an account that can trade in the US." if a["real"] else "Moomoo has a separate Paper Trading account for options."))
@@ -446,7 +448,7 @@ def _covered(t: dict, a: dict) -> None:
 
 def create(account_id: str, symbol: str, side: str, type: str, qty: float, price: float | None = None, stop_loss: float | None = None,
            reason: str | None = None, source: str = "you", run: dict | None = None, seen: float | None = None) -> dict:
-    """Writes an order for the user to approve. Nothing is sent to Moomoo. `run` holds the extra columns of an order that a strategy writes,
+    """Writes an order for the user to approve. Nothing is sent to Moomoo. `run` holds the extra columns of an order that a strategy or step plan writes,
     and `seen` is the price when a trade was suggested, if that was earlier."""
     code, a = code_for(symbol), _account(account_id)
     symbol = symbol_for(code)
@@ -571,6 +573,9 @@ def _approve(ticket_id: int, typed: str | None, seen: bool) -> dict:
         if a["real"] and not config()["real"]:
             raise TraderError("Real-money orders are switched off. You can allow them in Settings, under Moomoo.")
         runs.release(t, a)
+    if t["plan_id"]:
+        from . import plans
+        plans.check_ticket(t, a)
     _check(t, a, typed, seen, sending=True)
     if not claim(ticket_id, "status", "waiting", "sending"):
         raise TraderError("This order was already handled.")
@@ -625,7 +630,7 @@ def follow(t: dict, tell: bool = False) -> None:
         if t["run_id"]:
             from . import runs
             runs.sent(t)
-        if (t["run_id"] or options.parse(t["symbol"])) and tell and t["status"] != began and t["status"] in ("filled", "failed", "cancelled"):
+        if (t["run_id"] or t["plan_id"] or options.parse(t["symbol"])) and tell and t["status"] != began and t["status"] in ("filled", "failed", "cancelled"):
             _tell(t)
     if t["status"] == "filled" and t["stop_state"] == "waiting":
         place_stop(t, a or _account(t["account"]))

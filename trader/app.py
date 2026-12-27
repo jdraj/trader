@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, guard, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, portfolio, research, runs, strategies, suggestions, world
+from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, guard, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, plans, portfolio, research, runs, strategies, suggestions, world
 from .ai import chat, coach, planner, review, spend, usage
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
     alerts.tidy()
     announcements.tidy()
     # Separate threads, so a slow broker or AI never delays simulated orders.
-    workers = [automation.Worker(paper.tick, automation.tick), automation.Worker(broker.tick, runs.tick, options.tick, guard.tick), automation.Worker(review.tick), automation.Worker(brain.tick), automation.Worker(journal.tick, every=60),
+    workers = [automation.Worker(paper.tick, automation.tick, plans.tick_sim), automation.Worker(broker.tick, runs.tick, plans.tick_paper, options.tick, guard.tick), automation.Worker(review.tick), automation.Worker(brain.tick), automation.Worker(journal.tick, every=60),
                automation.Worker(alerts.tick, every=2), automation.Worker(announcements.tick, every=10), live.Feed()]
     for w in workers:
         w.start()
@@ -83,7 +83,7 @@ async def bad_request(_, e: RequestValidationError):
 def busy():
     """What stops working if the app closes now, for the desktop app to mention before it quits."""
     running = sum(1 for a in automation.listing() if a["active"])
-    return {"automations": running, "runs": db.row("SELECT COUNT(*) AS n FROM runs WHERE active=1")["n"], "stops": broker.stops_to_place(), "waiting": len(broker.tickets("waiting")),
+    return {"automations": running, "runs": db.row("SELECT COUNT(*) AS n FROM runs WHERE active=1")["n"], "plans": db.row("SELECT COUNT(*) AS n FROM plans WHERE active=1")["n"], "steps": plans.waiting(), "stops": broker.stops_to_place(), "waiting": len(broker.tickets("waiting")),
             "buying": db.row("SELECT COUNT(*) AS n FROM tickets WHERE side='buy' AND status IN ('sending','sent')")["n"],
             "real": broker.config()["real"] or bool(db.row("SELECT 1 FROM runs WHERE env='real' AND active=1 UNION SELECT 1 FROM tickets WHERE env='real' AND status IN ('waiting','sending','sent','unclear')"))}
 
@@ -467,6 +467,65 @@ def start_automation(b: AutomationBody):
 @app.delete("/api/automations")
 def stop_automations(id: int | None = None):
     return {"stopped": automation.stop(id)}
+
+
+# ---- Step plans ----
+
+class PlanBody(BaseModel):
+    plan: plans.Plan
+    where: Literal["sim", "moomoo"]
+    account_id: str = Field(pattern=r"^\d+$")
+    symbol: str
+
+
+class PlanTestBody(BaseModel):
+    plan: plans.Plan
+    symbol: str
+    interval: str = "1d"
+    start: str | None = None
+    end: str | None = None
+
+
+@app.get("/api/plans")
+def list_plans():
+    return plans.listing()
+
+
+@app.post("/api/plans")
+def start_plan(b: PlanBody):
+    return plans.start(b.plan, b.where, b.account_id, b.symbol)
+
+
+@app.post("/api/plans/preview")
+def preview_plan(b: PlanBody):
+    return plans.preview(b.plan, b.where, b.account_id, b.symbol)
+
+
+@app.post("/api/plans/test")
+def test_plan(b: PlanTestBody):
+    return plans.test(b.plan, b.symbol, b.interval, b.start, b.end)
+
+
+@app.delete("/api/plans/{plan_id}")
+def stop_plan(plan_id: int):
+    return plans.stop(plan_id)
+
+
+@app.get("/api/plans/steps/{order_id}")
+def plan_step(order_id: int):
+    return plans.order(order_id)
+
+
+@app.post("/api/plans/steps/{order_id}/approve")
+def approve_step(order_id: int, request: Request):
+    if not request.headers.get("origin"):  # as for orders at Moomoo
+        raise TraderError("Steps can only be approved in the app.")
+    return plans.approve(order_id)
+
+
+@app.post("/api/plans/steps/{order_id}/skip")
+def skip_step(order_id: int):
+    return plans.skip(order_id)
 
 
 # ---- News and ideas ----

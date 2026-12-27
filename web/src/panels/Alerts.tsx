@@ -64,7 +64,10 @@ export function AlertEditor() {
 export function openEvent(e: Pick<AlertEvent, "kind" | "symbol" | "ticket_id">) {
   const s = useApp.getState();
   if (e.kind === "order") s.set({ view: "accounts", accountsTab: "moomoo", ...(e.ticket_id && { reviewing: e.ticket_id }) });
-  else if (e.kind === "highlights") s.set({ view: "news", newsTab: "highlights" });
+  else if (e.kind === "plan") {
+    s.set({ symbol: e.symbol!, view: "chart" });
+    s.loadBusy().then(() => { const step = useApp.getState().busy?.steps.find((x) => x.symbol === e.symbol); if (step) s.set({ reviewingStep: step.id }); }).catch(() => {});
+  } else if (e.kind === "highlights") s.set({ view: "news", newsTab: "highlights" });
   else if (e.kind === "news" || !e.symbol) s.set({ view: "alerts" });
   else s.set({ symbol: e.symbol, view: "chart" });
 }
@@ -80,6 +83,7 @@ export function useAlertNews() {
         if (r.unseen !== s.unseen) s.set({ unseen: r.unseen });
         if (r.events.length) { s.loadAlerts().catch(() => {}); s.set({ eventsTurn: s.eventsTurn + 1 }); }
         if (r.events.some((e) => e.kind === "order")) s.loadMoomoo().catch(() => {});
+        if (r.events.some((e) => e.kind === "plan")) [s.loadBusy(), s.loadAccounts()].forEach((p) => p.catch(() => {}));
         for (const e of r.events) if (Date.now() / 1000 - e.created < 15 && (!window.desktop || document.hasFocus())) s.toast(`${e.title}. ${e.text}`, false, "bell");
       } catch { /* the server is restarting */ }
       if (!stopped) timer = window.setTimeout(run, 3000);

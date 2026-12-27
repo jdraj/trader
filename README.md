@@ -74,6 +74,7 @@ works without a key.
   Moomoo, on its Paper Trading account for options or with real money.
 - **Strategies on Moomoo**, on a Paper Trading account or with real money. When a signal comes, Trader writes the order and you approve it, in the app or
   with the button on the notification. A daily loss limit stops them, and **Stop everything** does it at once.
+- **Step plans** that build a position in small steps, each approved by you, in simulation or on Moomoo's Paper Trading. See [how they work](#step-plans).
 - **Journal** of your finished trades, showing which setups, markets and times of day make or lose you money. See [how it counts](#trading-journal).
 - **Portfolio** suggestions at a lower, medium and higher risk, with how much to put in each holding. See [how it works](#portfolio-suggestions).
 - **Assistant** that reads prices, marks up the chart, builds and tests strategies, and trades in simulation. Python code
@@ -85,6 +86,21 @@ with `DEMO:` are made-up prices for trying things out offline.
 **When Gemini is overloaded** (error 503), another Gemini model on the same key answers, here and in the automatic reviews. Trader never moves to a
 more expensive family (Flash can become another Flash or Flash-Lite, but not Pro), although prices differ a little between versions. The chat
 says under the reply which model answered, and your next question goes to the model you chose again.
+
+## Step plans
+
+On the Chart page, open **Place order** and choose **Step plan**. Set the budget, the most you can lose, the number of steps and how far apart they are.
+Trader shows every step before you start. They work in simulation and on Moomoo's Paper Trading accounts, never with real money.
+
+- **Follow the trend** buys more each time the price has risen by your step, and raises the stop loss. After the last step the stop loss keeps following the price.
+- **Buy the dip** buys at most three times as the price falls, with one stop loss below them all that never moves down.
+- **You approve every step.** Trader asks while the market is open, and withdraws the question if the price moves away. Skip a step and it asks again after another
+  whole step. Saying no to the first one ends the plan.
+- **No step is larger than the one before it.** Sizes come from the budget and the most you can lose, fees included. A price that jumps past the stop loss, such as
+  overnight, can still cost more.
+- **The stop loss** is a normal order in simulation, which fills by itself. Moomoo's Paper Trading doesn't take stop orders, so there Trader watches the price and writes
+  a sell order for you to approve, which it can only do while it's running. The same goes for a take profit.
+- **Test it first** runs such plans one after another on past prices. It assumes you approve each step at once, and counts the worse order of events within a bar.
 
 ## Analyze a chart
 

@@ -98,6 +98,8 @@ def reset_account(account_id: int) -> dict:
         c.execute("DELETE FROM equity_history WHERE account_id=?", (account_id,))
         c.execute("UPDATE automations SET active=0, message='Stopped: the account was reset' WHERE account_id=?", (account_id,))
         c.execute("UPDATE accounts SET cash=starting_cash WHERE id=?", (account_id,))
+    from . import plans
+    plans.forget(account_id)
     fresh = account(account_id)
     _snapshot(account_id, fresh["equity"])
     return fresh
@@ -109,6 +111,8 @@ def delete_account(account_id: int) -> None:
         with db.connect() as c:
             _forget_notes(c, account_id)
             c.execute("DELETE FROM accounts WHERE id=?", (account_id,))
+    from . import plans
+    plans.forget(account_id)
 
 
 def _live_price(symbol, frame) -> float | None:

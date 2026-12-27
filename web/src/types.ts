@@ -85,7 +85,17 @@ export interface MoomooDetail extends MoomooAccount { total: number | null; cash
 export interface Run { id: number; account: string; env: "real" | "paper"; label: string; name: string; symbol: string; currency: string; interval: string; budget: number; active: boolean; message: string; created: number; held: number; result: number | null; waiting: { id: number } | null; prices: string | null }
 export interface RunDay { result: number | null; hit: boolean }
 export interface RunList { runs: Run[]; today: { limit: number; paper: RunDay; real: RunDay } }
-export interface Busy { automations: number; runs: number; stops: number; waiting: number; buying: number; real: boolean }
+export interface PlanSpec { kind: "trend" | "dip"; steps: number; budget: number; max_loss: number; step_percent: number; stop_percent: number; target_percent: number | null }
+export interface PlanOrder { id: number; plan_id: number; step: number | null; side: "buy" | "sell"; why: string; qty: number; price: number; stop: number | null; target: number | null; reason: string | null; status: "waiting" | "sending" | "sent" | "filled" | "cancelled" | "failed" | "skipped" | "withdrawn"; message: string | null; created: number; ticket_id: number | null; filled: number; fill_price: number | null }
+export interface StepPlan {
+  id: number; account: string; env: "sim" | "paper"; label: string; symbol: string; name: string; currency: string; kind: PlanSpec["kind"]; plan: PlanSpec; active: boolean; message: string; created: number;
+  held: number; done: number; price: number | null; average: number | null; spent: number; stop: number | null; target: number | null; next: number | null; result: number | null; waiting: PlanOrder | null; orders: PlanOrder[];
+}
+export interface PlanStep extends Omit<PlanOrder, "plan_id"> { plan: StepPlan; if_stopped: number | null }
+export interface PlanPreview { symbol: string; currency: string; price: number; open: boolean; lot: number; rows: { step: number; price: number; qty: number; spent: number; stop: number; if_stopped: number; target: number | null }[] }
+/** `steps` says how many plans got as far as each step. */
+export interface PlanTest { symbol: string; interval: string; instrument: Instrument; start_time: number; end_time: number; bars: number; budget: number; summary: Metrics; worst: number; steps: number[]; equity: Point[]; buy_hold: Point[]; plans: Trade[]; warnings: string[] }
+export interface Busy { automations: number; runs: number; plans: number; /** Simulated steps waiting for approval. */ steps: { id: number; symbol: string }[]; stops: number; waiting: number; buying: number; real: boolean }
 /** The last checks of a real buy. `refused` stops it, and `accept` needs the user to type `phrase`. */
 export interface OrderChecks { rows: { name: string; percent: number; limit: number; over: boolean }[]; refused: string[]; accept: string[]; notes: string[]; warnings: string[]; phrase: string }
 interface LossLimit { result: number; percent: number; limit: number; hit: boolean }
