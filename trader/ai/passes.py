@@ -35,7 +35,7 @@ class Finish(Strict):
 
 def _run(provider_name: str, task: str, names: list[str], emit: Callable[[dict], None] = lambda e: None) -> list[str]:
     """Runs the tool loop. Returns the names of the tools that succeeded. Fails if records were refused and none got saved."""
-    provider, model = chat.provider_for(provider_name), chat.model_for(provider_name)
+    provider, model = chat.provider_for(provider_name, "filing"), chat.model_for(provider_name)
     definitions = [d for d in tools.definitions() if d["name"] in names]
     definitions.append({"name": "finish", "description": Finish.__doc__, "schema": Finish.model_json_schema()})
     history, done, refused = [provider.user(task)], [], None

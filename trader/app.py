@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, portfolio, research, runs, strategies, suggestions, world
-from .ai import chat, coach, planner, review, spend
+from .ai import chat, coach, planner, review, spend, usage
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
 
@@ -776,14 +776,16 @@ def ai_status():
 
 def _known(provider: str):
     if provider not in chat.PROVIDERS:
-        raise TraderError("Choose Anthropic or Gemini.")
+        raise TraderError("Choose one of the AI services in Settings.")
 
 
 @app.put("/api/ai/{provider}/key")
 def save_key(provider: str, b: KeyBody):
     _known(provider)
     key = b.key.strip()
-    models = chat.PROVIDERS[provider](key).models()  # proves the key works before saving it
+    service = chat.PROVIDERS[provider](key)
+    service.check()  # before saving it
+    models = service.models()
     keys.save(provider, key)
     current = db.get_setting(f"model_{provider}") or chat.PROVIDERS[provider].default_model
     ids = [m["id"] for m in models]
@@ -817,6 +819,11 @@ def set_filter_model(provider: str, b: ModelBody):
     _known(provider)
     db.set_setting(f"filter_{provider}", b.model)
     return ai_status()
+
+
+@app.get("/api/ai/usage")
+def ai_usage(days: int = Query(30, ge=0, le=3650)):
+    return usage.report(days)
 
 
 # ---- Brain ----

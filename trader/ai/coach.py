@@ -94,7 +94,7 @@ def run(provider_name: str, where: str) -> dict:
     if not _reviewing.acquire(blocking=False):
         raise TraderError("A review is already running.")
     try:
-        provider, model = chat.provider_for(provider_name), chat.model_for(provider_name)
+        provider, model = chat.provider_for(provider_name, "trades"), chat.model_for(provider_name)
         measures.fill(journal.finished(where), 80)
         r = journal.report(where, full=True)
         if not r["trades"]:

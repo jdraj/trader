@@ -221,7 +221,7 @@ def run(provider_name: str, notify: bool = False) -> dict:
     if not _reviewing.acquire(blocking=False):
         raise TraderError("A review is already running.")
     try:
-        provider, strong = chat.provider_for(provider_name), chat.model_for(provider_name)
+        provider, strong = chat.provider_for(provider_name, "news_filter"), chat.model_for(provider_name)
         news.refresh_if_stale(wait=True)
         started, stories, count = db.now(), fresh_stories(), {"highlights": 0, "ideas": 0, "notes": 0}
         if stories:
@@ -238,7 +238,7 @@ def run(provider_name: str, notify: bool = False) -> dict:
                 if h not in finalists:
                     continue
                 try:
-                    state, detail, idea = _study(provider, strong, h, about)
+                    state, detail, idea = _study(provider.on("news_study"), strong, h, about)
                     count["ideas"] += state == "idea"
                     count["notes"] += state == "note"
                 except spend.LimitReached:

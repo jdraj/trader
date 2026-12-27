@@ -75,7 +75,7 @@ def _look(symbols: list[str], currency: str) -> dict:
 
 
 def _study(provider_name: str, ask: portfolio.Ask) -> int:
-    provider, model = chat.provider_for(provider_name), chat.model_for(provider_name)
+    provider, model = chat.provider_for(provider_name, "portfolio"), chat.model_for(provider_name)
     definitions = [_tool("look_up", LookUp), _tool("build_portfolios", BuildPortfolios), _tool("finish", Finish),
                    *(d for d in tools.definitions() if d["name"] in ("get_company", "list_brain_tables", "ask_brain"))]
     allowed = {d["name"] for d in definitions}
