@@ -42,6 +42,7 @@ def server(monkeypatch):
     s = Server()
     monkeypatch.setenv("ANTHROPIC_BASE_URL", s.url)
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", s.url)
+    monkeypatch.setattr(chat.PROVIDERS["qwen"], "URL", s.url + "/apps/anthropic")
     yield s
     s.http.shutdown()
 

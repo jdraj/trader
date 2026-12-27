@@ -46,6 +46,8 @@ export type FilingTopic = "results" | "leaders" | "deals" | "shares" | "trouble"
 export interface Alert { id: number; symbol: string | null; name: string; spec: AlertSpec; text: string; active: boolean; created: number; fired: number | null; problem: string | null; waiting: string | null }
 export interface AlertEvent { id: number; alert_id: number | null; kind: string; symbol: string | null; title: string; text: string; url: string | null; created: number; ticket_id: number | null }
 export interface AiProvider { id: string; label: string; stored_in: string | null; model: string | null; filter: string | null }
+/** What one model used for one kind of work. A task is one answer or review, which can take several requests. */
+export interface AiUsage { provider: string; model: string; work: string; tasks: number; requests: number; failed: number; input: number; cached: number; written: number; output: number; cost: number; seconds: number }
 export interface Level { price: number; label: string }
 export type ShapeKind = "level" | "trend" | "ray" | "channel" | "box" | "fib" | "vertical" | "text" | "measure";
 export interface ShapePoint { t: number; p: number }

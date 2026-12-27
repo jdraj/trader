@@ -9,6 +9,7 @@ from .. import db, keys, study
 from ..errors import TraderError
 from . import tools
 from .providers import PROVIDERS, Turn
+from .usage import Tracked
 
 log = logging.getLogger("trader.ai")
 MAX_STEPS = 24
@@ -85,13 +86,14 @@ Quote only numbers from the study. If last_bar_is_forming is true, that bar can 
 CHART_TOOLS = ("draw_on_chart",)
 
 
-def provider_for(name: str):
+def provider_for(name: str, work: str = "chat"):
+    """The connected AI service. work is what it's used for, one of usage.WORK, and is only noted in the token tracker."""
     if name not in PROVIDERS:
-        raise TraderError("Choose Anthropic or Gemini.")
+        raise TraderError("Choose one of the AI services in Settings.")
     key = keys.get(name)
     if not key:
         raise TraderError(f"Add your {PROVIDERS[name].label} API key in Settings to use the assistant.")
-    return PROVIDERS[name](key)
+    return Tracked(PROVIDERS[name](key), name, work)
 
 
 def model_for(name: str) -> str:
@@ -144,7 +146,7 @@ def send(text: str, provider_name: str, chat_id: int | None, screen: dict, want_
         provider_name, history, view = chat["provider"], chat["history"], chat["view"]
     else:
         history, view = [], []
-    provider, model = provider_for(provider_name), model_for(provider_name)
+    provider, model = provider_for(provider_name, "chat" if analyze_bars is None else "chart"), model_for(provider_name)
     setup = hashlib.sha256(json.dumps([system, definitions]).encode()).hexdigest()[:16]
     if chat_id and chat["setup"] != setup:  # the app was updated since, or the chat began with a chart analysis, and reasoning only stays valid under the old instructions
         history = provider.without_reasoning(history)

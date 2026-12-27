@@ -60,6 +60,10 @@ class AnthropicProvider:
         except self.sdk.APIError as e:
             raise self._explain(e) from e
 
+    def check(self) -> None:
+        """Proves the key works."""
+        self.models()
+
     def user(self, text: str) -> dict:
         return {"role": "user", "content": [{"type": "text", "text": text}]}
 
@@ -72,18 +76,19 @@ class AnthropicProvider:
             {"type": "tool_result", "tool_use_id": call.id, "is_error": bad, "content": json.dumps(result, default=str)}
             for call, result, bad in items]}
 
-    def stream(self, model: str, system: str, tools: list[dict], history: list[dict], must_call: bool = False,
-               max_tokens: int = MAX_TOKENS) -> Iterator[str | Turn]:
-        extra = {}  # must_call is left to the instructions: newer Claude models refuse requests that force a tool
+    def _open(self, model: str, system: str, tools: list[dict], history: list[dict], max_tokens: int):
+        extra = {}
         if model.startswith(self.FALLBACK) and model != "claude-sonnet-5":
             extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+        return self.client.beta.messages.stream(model=model, max_tokens=max_tokens, system=system, messages=history,
+                                                cache_control={"type": "ephemeral"}, tools=tools, **extra)
+
+    def stream(self, model: str, system: str, tools: list[dict], history: list[dict], must_call: bool = False,
+               max_tokens: int = MAX_TOKENS) -> Iterator[str | Turn]:
+        # must_call is left to the instructions: newer Claude models refuse requests that force a tool
+        named = [{"name": t["name"], "description": t["description"], "input_schema": t["schema"]} for t in tools]
         try:
-            with self.client.beta.messages.stream(
-                model=model, max_tokens=max_tokens, system=system, messages=history,
-                cache_control={"type": "ephemeral"},
-                tools=[{"name": t["name"], "description": t["description"], "input_schema": t["schema"]} for t in tools],
-                **extra,
-            ) as stream:
+            with self._open(model, system, named, history, max_tokens) as stream:
                 yield from stream.text_stream
                 final = stream.get_final_message()
         except self.sdk.APIError as e:
@@ -95,7 +100,7 @@ class AnthropicProvider:
         content = [b.model_dump(mode="json", exclude_unset=True, by_alias=True) for b in final.content]
         for block in content:
             block.pop("parsed_output", None)  # added by the SDK, not accepted back
-        ran = final.usage.iterations or [final.usage]  # more than one when another model took over a declined request
+        ran = getattr(final.usage, "iterations", None) or [final.usage]  # more than one when another model took over a declined request
         yield Turn(
             usage=[{"model": getattr(x, "model", None) or model, "input": x.input_tokens, "cached": x.cache_read_input_tokens or 0,
                     "written": x.cache_creation_input_tokens or 0, "output": x.output_tokens} for x in ran],
@@ -143,6 +148,9 @@ class GeminiProvider:
         return [{"id": m.name.removeprefix("models/"), "name": m.display_name or m.name}
                 for m in found if "generateContent" in (m.supported_actions or [])
                 and "gemini" in m.name and not any(s in m.name for s in skip)]
+
+    def check(self) -> None:
+        self.models()
 
     def user(self, text: str) -> dict:
         return {"role": "user", "parts": [{"text": text}]}
@@ -203,4 +211,57 @@ class GeminiProvider:
             tokens={"input": read, "output": wrote})
 
 
-PROVIDERS = {"anthropic": AnthropicProvider, "gemini": GeminiProvider}
+class QwenProvider(AnthropicProvider):
+    """Qwen Cloud's pay-as-you-go service in Singapore, which speaks Anthropic's protocol."""
+    label = "Qwen"
+    default_model = "qwen4-max"
+    filter_model = "qwen3.8-flash"
+    URL = "https://ap-southeast-1.maas.qwencloudapi.com/apps/anthropic"
+    # Listed here, because no address that lists the models is documented for this protocol.
+    MODELS = {"qwen4-max": "Qwen4 Max", "qwen3.8-max": "Qwen3.8 Max", "qwen3.8-flash": "Qwen3.8 Flash"}
+
+    def __init__(self, key: str):
+        import anthropic
+        self.sdk = anthropic
+        self.plan_key = key.startswith("sk-sp-")
+        self.client = anthropic.Anthropic(api_key=key, base_url=self.URL, timeout=300)
+
+    def _explain(self, e) -> TraderError:
+        a, text = self.sdk, str(getattr(e, "message", ""))
+        if "FreeTierOnly" in text or "free tier" in text.lower() or "free quota" in text.lower():
+            return TraderError("The free tokens for this Qwen model are used up. Choose another Qwen model in Settings, or switch off \"Free quota only\" in "
+                               "Qwen Cloud, after which you pay for what you use.")
+        if isinstance(e, a.AuthenticationError):
+            return TraderError("Qwen rejected the API key. It must be a pay-as-you-go key made in the Singapore region. Check it in Settings.")
+        if isinstance(e, a.NotFoundError):
+            return TraderError("Your Qwen key can't use that model. Choose another in Settings.")
+        if isinstance(e, a.RateLimitError):
+            return TraderError("Qwen's rate limit or quota was reached. Wait a minute and try again, or check your quota in Qwen Cloud.")
+        if isinstance(e, a.APIStatusError):
+            return TraderError(f"Qwen returned an error ({e.status_code}): {text}")
+        return TraderError("Couldn't reach Qwen. Check your internet connection.")
+
+    def models(self) -> list[dict]:
+        return [{"id": i, "name": name} for i, name in self.MODELS.items()]
+
+    def check(self) -> None:
+        """Proves the key works with the smallest question there is, since the list of models doesn't need a key."""
+        if self.plan_key:
+            raise TraderError("This is a Token Plan key, which Qwen doesn't allow in apps like Trader. Use a pay-as-you-go key.")
+        try:
+            self.client.messages.create(model=self.filter_model, max_tokens=16, thinking={"type": "disabled"}, messages=[self.user("Say OK.")])
+        except self.sdk.APIError as e:
+            raise self._explain(e) from e
+
+    def _open(self, model, system, tools, history, max_tokens):
+        mark = {"cache_control": {"type": "ephemeral"}}
+        *before, last = history  # copied where marked, because the history itself must stay as it is
+        last = {**last, "content": [*last["content"][:-1], {**last["content"][-1], **mark}]}
+        # Qwen's thinking isn't limited by max_tokens, so both get a share and the total stays within what was asked for.
+        think = max_tokens // 3
+        return self.client.messages.stream(
+            model=model, max_tokens=max_tokens - think, thinking={"type": "enabled", "budget_tokens": think},
+            system=[{"type": "text", "text": system, **mark}], tools=tools, messages=[*before, last])
+
+
+PROVIDERS = {"anthropic": AnthropicProvider, "gemini": GeminiProvider, "qwen": QwenProvider}
