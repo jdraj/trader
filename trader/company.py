@@ -152,7 +152,7 @@ def _priced(k: dict, price: float | None, splits: list[tuple[date, float]]) -> d
             "free_cash_yield": _over(k.get("free_cash"), cap, 100)}
 
 
-def _twins(symbol: str) -> list[str]:
+def twins(symbol: str) -> list[str]:
     """Two share classes, such as GOOG and GOOGL, share one set of accounts."""
     _, rows = brain.query("SELECT symbol FROM instruments WHERE cik = (SELECT cik FROM instruments WHERE symbol=$s) AND cik IS NOT NULL", {"s": symbol})
     return [r[0] for r in rows]
@@ -196,7 +196,7 @@ def filings(symbol: str) -> Filings | None:
         return None
 
     def read():
-        names = _twins(symbol)
+        names = twins(symbol)
         if not names:
             return None
         _, rows = brain.query("SELECT metric,label_rank,period_start,period_end,value,filed,form FROM fundamentals WHERE symbol IN (SELECT unnest($names)) "

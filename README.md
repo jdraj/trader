@@ -93,6 +93,7 @@ March low to the June high".
 
 - Trader finds the highs and lows and calculates every line and level itself. The AI only chooses which ones to draw, so its lines sit on real prices.
 - It reads the bars you have on screen, from 60 to 400 of them, plus the averages on larger bars.
+- It also gets a few [facts about the risk](#background-facts-and-the-record-of-ideas), such as results due within days, and mentions them only when they matter.
 - A new analysis replaces the assistant's earlier drawings on that symbol. Yours stay, and so does any of the assistant's that you move or recolour.
   To clear only the assistant's, open the pencil menu.
 - Cost: roughly 4 to 9 US cents on Claude Opus 5.6 and half that on Sonnet 5.6. That is an estimate from the size of the request and the prices in December
@@ -107,6 +108,7 @@ Open **Ideas and news, Highlights** and click **Review now**, or choose how ofte
   up to three of those, and ends with a trade idea, a note, or nothing. You can change both models in Settings.
 - Trader refuses an idea without a source, a stop loss and a target, one that rests on forum posts alone, and one where the price has already moved half
   of the way to the target or far more than on a normal day. If the market hasn't traded since the news, the idea says so.
+- Each study gets [background facts and the record of earlier news ideas](#background-facts-and-the-record-of-ideas).
 - Ideas never become orders by themselves. Under **Ideas** you can see how the ones from news reviews did. Judge that record before you
   put real money behind them, because news is often in the price within minutes.
 - Cost: roughly 5 to 10 US cents for each story studied on Claude Opus 5.6, about half that on Sonnet 5.6, and under 2 cents for the filter. That is an
@@ -127,6 +129,19 @@ New accounts reportedly get free tokens for each model for 90 days, after which 
 **Settings, Token tracker** shows for each model how many tokens it read and wrote, how long it took, what it cost and how often it failed, in total
 and per answer. Choose one kind of work, such as chart analysis, to compare models fairly. It counts from the version that added it. Costs are
 estimates from list prices and don't take off free tokens or discounts. If you stop an answer or the connection breaks halfway, its last request isn't counted in full.
+
+## Background facts and the record of ideas
+
+Trader prepares two short summaries for each news study and chart analysis, so the AI reads a few lines instead of looking things up.
+
+- **Background facts** for the symbol: the next results date from Yahoo and, with the Brain connected, the chance of an unusually large move, short interest and
+  insider trades. Insider trades come from the SEC's quarterly files, so they can be some months old, and sales planned in advance are left out. Facts that are missing
+  or too old are left out.
+- They are about risk, **not direction**. In tests none of them told up from down, and the AI is told not to use them that way.
+- **The record of earlier ideas**: how many hit the target or the stop, and the average gain for each 1 risked, in total, for that market and that symbol. News studies also see it by
+  direction and by how strong the evidence was said to be, and only count ideas from the news.
+- Below 30 finished ideas of a kind, the AI is told the record is only a hint. A deleted idea no longer counts, so keep the bad ones too.
+- Chart analyses themselves aren't scored yet.
 
 ## Company filings
 

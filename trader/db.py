@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS ideas(
   title TEXT NOT NULL, thesis TEXT NOT NULL, risk TEXT NOT NULL, horizon TEXT NOT NULL, strength TEXT NOT NULL,
   price REAL NOT NULL, stop REAL NOT NULL, target REAL NOT NULL, benchmark REAL, evidence TEXT NOT NULL, created REAL NOT NULL,
   last_bar TEXT NOT NULL, check_bar TEXT NOT NULL, check_close REAL NOT NULL,
-  origin TEXT NOT NULL DEFAULT 'chat', since_news TEXT);
+  origin TEXT NOT NULL DEFAULT 'chat', since_news TEXT, outcome TEXT);
 CREATE TABLE IF NOT EXISTS highlights(
   id INTEGER PRIMARY KEY, review REAL NOT NULL, title TEXT NOT NULL, why TEXT NOT NULL, symbols TEXT NOT NULL, strength INTEGER NOT NULL,
   evidence TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'listed', detail TEXT, idea_id INTEGER);
@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS alert_events(
 """
 
 # Columns that tables made by an earlier version don't have yet.
-ADDED = {"journal_notes": {"verdict": "TEXT"}, "runs": {"prices": "TEXT"}, "chats": {"setup": "TEXT"}, "ideas": {"origin": "TEXT NOT NULL DEFAULT 'chat'", "since_news": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
+ADDED = {"journal_notes": {"verdict": "TEXT"}, "runs": {"prices": "TEXT"}, "chats": {"setup": "TEXT"}, "ideas": {"origin": "TEXT NOT NULL DEFAULT 'chat'", "since_news": "TEXT", "outcome": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
          "tickets": {"stop_n": "INTEGER NOT NULL DEFAULT 0", "run_id": "INTEGER", "bar": "REAL", "watch_stop": "REAL", "target": "REAL", "why": "TEXT", "expires": "REAL",
                      "multiplier": "REAL NOT NULL DEFAULT 1"}}
 

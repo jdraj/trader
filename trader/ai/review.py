@@ -7,7 +7,7 @@ import threading
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, db, highlights, ideas, lessons, market, news, notes
+from .. import alerts, db, factsheet, highlights, ideas, lessons, market, news, notes
 from ..errors import TraderError
 from ..strategy import Strict
 from . import chat, spend, tools
@@ -47,6 +47,11 @@ the idea is proven wrong, and a target at least 1.5 times as far away as the sto
 
 News is often in the price within minutes, so most stories end in a note or a pass. Look at since_news: if the price has already moved the expected way by about a normal \
 day's range, there is usually nothing left. If nothing traded since the news, say in the risk that the price may jump at the open. \
+background holds facts about each symbol: the next results, the chance of an unusually large move, short interest and insider trades. They tell how risky the moment is. \
+In tests none of them told up from down, so never give one as the reason for a direction. If results come within the idea's horizon or a large move is likely, say so in the risk, \
+and keep the stop outside an ordinary swing or pass.
+record_of_earlier_ideas is how ideas like this one turned out. Stops are nearer than targets, so losses finish first: look at the open ones too. A row marked "hint only" is too small \
+to decide anything. Where one is marked "enough to weigh" and its average is below 0, ask for clearly better evidence than usual, or save a note. A good record is no reason to lower the bar.
 Never rate evidence strong when it rests on one source. The investor sees your words, so explain the reasoning and what would prove it wrong. \
 Nothing you save becomes an order.
 {DATA}"""
@@ -177,7 +182,8 @@ def _study(provider, model: str, h: Highlight, stories: list[dict]) -> tuple[str
     given = {"event": h.title, "hours_since_first_report": round((db.now() - published) / 3600, 1), "stories": [_story(i) for i in h.news_ids[:2]],
              "same_event": [{"id": n["id"], "title": n["title"], "from": n["publisher"], "kind": n["kind"]} for n in stories if n["id"] in h.news_ids[2:]],
              "investors_own_lessons": [x["text"] for x in lessons.listing("real")] if db.row("SELECT 1 FROM lessons WHERE env='real' AND removed=0") else [],
-             "related_headlines": _related(h, stories), "prices": [_facts(s, published) for s in h.symbols], "existing_notes": known}
+             "related_headlines": _related(h, stories), "prices": [_facts(s, published) for s in h.symbols], "existing_notes": known,
+             "background": {s: sheet for s in h.symbols if (sheet := factsheet.make(market.clean_symbol(s)))}, "record_of_earlier_ideas": ideas.scorecard(h.symbols, "news")}
     look = ("read_story", "get_prices", "get_company")
     definitions = [d for d in tools.definitions() if d["name"] in (*look, "save_idea", "save_note")] + [_tool("pass_on", PassOn)]
     history, refused = [provider.user(f"<gathered>{json.dumps(given, ensure_ascii=False, default=str)}</gathered>")], None

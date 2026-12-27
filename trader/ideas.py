@@ -1,10 +1,13 @@
 """Trade ideas, and an honest record of how they turned out."""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 
-from . import db, market, notes
+from . import db, journal, market, notes
 from .errors import TraderError
 
 BENCHMARK = "SPY"
+ENOUGH = 30  # with fewer finished ideas of a kind, a record is a hint at most
 
 
 def save(symbol: str, direction: str, title: str, thesis: str, risk: str, horizon: str, strength: str,
@@ -72,15 +75,19 @@ def _track(idea: dict) -> dict:
     return out
 
 
+def _shown(r: dict) -> dict:
+    return {**{k: v for k, v in r.items() if k != "outcome"}, "evidence": json.loads(r["evidence"]), **_track(r)}
+
+
 def get(idea_id: int) -> dict:
     r = db.row("SELECT * FROM ideas WHERE id=?", (idea_id,))
     if not r:
         raise TraderError("That idea doesn't exist.")
-    return {**r, "evidence": json.loads(r["evidence"]), **_track(r)}
+    return _shown(r)
 
 
 def listing() -> dict:
-    found = [{**r, "evidence": json.loads(r["evidence"]), **_track(r)}
+    found = [_shown(r)
              for r in db.rows("SELECT * FROM ideas ORDER BY created DESC LIMIT 100")]
     return {"ideas": found, "record": _record(found), "news_record": _record([i for i in found if i["origin"] == "news"])}
 
@@ -92,6 +99,47 @@ def _record(found: list[dict]) -> dict:
             "target": sum(i["status"] == "target" for i in found), "stopped": sum(i["status"] == "stopped" for i in found),
             "average": sum(i["result"] for i in known) / len(known) if known else None,
             "against_market": sum(against) / len(against) if against else None}
+
+
+# ---- What the AI gets to see of the record ----
+
+def _outcome(idea: dict) -> dict | None:
+    """How the idea stands: its status, and the result as a multiple of what was risked. None if there is no price now."""
+    if idea["outcome"]:
+        return json.loads(idea["outcome"])
+    t = _track(idea)
+    if t["result"] is None:
+        return None
+    out = {"status": t["status"], "gain": t["result"] / (100 * abs(idea["price"] - idea["stop"]) / idea["price"])}
+    if t["ended"] and t["ended"] < f"{datetime.fromtimestamp(db.now() - 2 * 86400, UTC):%Y-%m-%d}":  # that day's bar can't change any more, so don't fetch it again
+        db.run("UPDATE ideas SET outcome=? WHERE id=?", (json.dumps(out), idea["id"]))
+    return out
+
+
+def scorecard(symbols: list[str], origin: str | None = None, details: bool = True) -> dict:
+    """How earlier ideas turned out, counted here so the AI only reads the sums. Empty without ideas.
+
+    origin keeps to ideas from the chat or the news review. details adds the direction and strength they were given."""
+    found = db.rows("SELECT * FROM ideas WHERE ? IS NULL OR origin=? ORDER BY created DESC LIMIT 500", (origin, origin))
+    with ThreadPoolExecutor(8) as pool:
+        known = [(i, o) for i, o in zip(found, pool.map(_outcome, found)) if o]
+    if not known:
+        return {}
+    symbols = [market.clean_symbol(s) for s in symbols]
+    groups = {"all": lambda i: True}
+    groups |= {m: lambda i, m=m: journal.market_name(i["symbol"]) == m for m in dict.fromkeys(map(journal.market_name, symbols))}
+    groups |= {s: lambda i, s=s: i["symbol"] == s for s in symbols}
+    if details:
+        groups |= {d: lambda i, d=d: i["direction"] == d for d in ("long", "short")}
+        groups |= {f"{x} evidence": lambda i, x=x: i["strength"] == x for x in ("weak", "fair", "strong")}
+    rows = []
+    for name, belongs in groups.items():
+        mine = [o for i, o in known if belongs(i)]
+        if mine:
+            done, still = ([o for o in mine if (o["status"] == "open") == is_open] for is_open in (False, True))
+            average = lambda part: round(sum(o["gain"] for o in part) / len(part), 2) if part else None
+            rows.append([name, len(done), sum(o["status"] == "target" for o in done), average(done), len(still), average(still), "enough to weigh" if len(done) >= ENOUGH else "hint only"])
+    return {"columns": ["ideas", "finished", "hit_target", "average_gain_per_1_risked", "still_open", "open_gain_per_1_risked_so_far", "sample"], "rows": rows}
 
 
 def delete(idea_id: int) -> None:

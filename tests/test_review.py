@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from test_ai import claude, gemini, server  # noqa: F401
 from test_notes import story, use
 
-from trader import alerts, broker, db, highlights, ideas, keys, market, notes
+from trader import alerts, broker, company, db, highlights, ideas, keys, market, notes
 from trader.ai import chat, review, spend
 from trader.ai.providers import Turn
 from trader.app import app
@@ -42,6 +42,7 @@ def prices(monkeypatch):
     monkeypatch.setattr(market, "candles", p.candles)
     monkeypatch.setattr(db, "now", lambda: NOW)
     monkeypatch.setattr(review.news.web, "get", lambda url, *a, **k: b"<p>" + b"The company raised its forecast a lot. " * 9 + b"</p>")
+    monkeypatch.setattr(company, "next_report", lambda s: {"day": "2026-06-15", "estimate": False})
     keys.save("anthropic", "sk-ant-test-key")
     return p
 
@@ -82,6 +83,16 @@ def test_cheap_model_filters_and_strong_one_studies_only_the_finalists(server, p
     assert e["title"] == "2 news highlights and 1 trade idea to look at" and e["kind"] == "highlights"
     assert broker.tickets("waiting") == [] and db.rows("SELECT * FROM orders") == []
     assert review.run("anthropic") == {"highlights": 0, "ideas": 0, "notes": 0} and len(server.requests) == 2  # nothing new, so nothing is asked
+
+
+def test_study_gets_the_background_and_the_record_of_news_ideas(server, prices):  # noqa: F811
+    ideas.save("X", "long", "from the chat", "t", "r", "weeks", "fair", 90, 120, [], ["fact"])
+    n = headline()
+    server.replies = [picks(pick(n)), claude([use("pass_on", reason="r")], "tool_use")]
+    review.run("anthropic")
+    sent = json.loads(server.requests[1][2]["messages"][0]["content"][0]["text"].removeprefix("<gathered>").removesuffix("</gathered>"))
+    assert sent["background"] == {"X": {"next_results": {"day": "2026-06-15", "in_days": 5, "is": "announced"}}}  # no Brain here, so nothing from it
+    assert sent["record_of_earlier_ideas"] == {}  # ideas from the chat don't count for the news
 
 
 def test_at_most_three_are_studied_and_a_problem_with_one_leaves_the_rest(server, prices):  # noqa: F811
