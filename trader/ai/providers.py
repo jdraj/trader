@@ -4,11 +4,14 @@ History is kept in the service's own format and only ever appended to, because b
 signed reasoning to replies and reject or ignore it if it is altered.
 """
 import json
+import logging
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ..errors import TraderError
 
+log = logging.getLogger("trader.ai")
 MAX_TOKENS = 32_000
 
 
@@ -26,6 +29,7 @@ class Turn:
     stop: str = "done"  # done, tools, length, refused
     tokens: dict = field(default_factory=dict)
     usage: list[dict] = field(default_factory=list)  # what each model that ran is billed for: model, input, cached, written, output
+    stood_in: str | None = None  # the model that answered, when the chosen one was overloaded
 
 
 class AnthropicProvider:
@@ -106,8 +110,36 @@ class AnthropicProvider:
                     + (final.usage.cache_creation_input_tokens or 0), "output": final.usage.output_tokens})
 
 
+# Gemini's model families from cheap to expensive, by what Google charged in December 2026.
+GEMINI_FAMILIES = {"flash-lite": 0, "flash": 1, "hydrogen": 1, "helium": 1, "pro": 2, "neon": 3, "carbon": 4, "argon": 4}
+_FAMILY = "|".join(GEMINI_FAMILIES)  # flash-lite comes before flash, so it's matched first
+
+
+def gemini_rank(model: str) -> int | None:
+    """How expensive a Gemini model's family is. None for a family this list doesn't know."""
+    found = re.search(rf"-({_FAMILY})(?![a-z])", model)
+    return GEMINI_FAMILIES[found[1]] if found else None
+
+
+def stand_ins(model: str, ids: list[str]) -> list[str]:
+    """Which of these Gemini models may answer when `model` is overloaded: never from a more expensive family, closest family first,
+    newest first, and at most two of each. Names like gemini-flash-latest are left out, because they may be the overloaded model itself."""
+    most, found = gemini_rank(model) or 0, {}
+    for i in sorted(ids, key=len):  # the plain name before previews and dated copies of the same version
+        if m := re.fullmatch(rf"gemini-(\d+(?:\.\d+)?)-({_FAMILY})(-preview)?(-\d+)*", i):
+            found.setdefault((GEMINI_FAMILIES[m[2]], tuple(map(int, m[1].split("."))), m[2]), i)
+    out = []
+    for rank in range(most, -1, -1):
+        same = sorted((k for k, i in found.items() if k[0] == rank and not re.match(rf"{re.escape(i)}(-|$)", model)), reverse=True)
+        out += [found[k] for k in same[:2]]
+    return out
+
+
 class GeminiProvider:
     label = "Google Gemini"
+    OVERLOADED = 503
+    # Google's documented stand-in for the signature on a tool call that another model made.
+    NO_SIGNATURE = "skip_thought_signature_validator"
     default_model = filter_model = None  # chosen from the models the key can use
 
     def __init__(self, key: str):
@@ -115,6 +147,8 @@ class GeminiProvider:
         from google.genai import errors, types
         self.types, self.errors = types, errors
         self.client = genai.Client(api_key=key, vertexai=False, http_options=types.HttpOptions(timeout=300_000))
+        self._ids: list[str] | None = None
+        self._busy: set[str] = set()  # models that couldn't answer, so the next steps of the same work don't wait for them again
 
     def _explain(self, e) -> TraderError:
         code, message = getattr(e, "code", None), getattr(e, "message", None) or str(e)
@@ -132,7 +166,8 @@ class GeminiProvider:
             return fn()
         except self.errors.APIError as e:
             problem = self._explain(e)
-            problem.unbilled = (getattr(e, "code", None) or 0) >= 400
+            problem.code = getattr(e, "code", None) or 0
+            problem.unbilled = problem.code >= 400
             raise problem from e
         except httpx.HTTPError as e:
             raise TraderError("Couldn't reach Gemini. Check your internet connection.") from e
@@ -160,7 +195,57 @@ class GeminiProvider:
             parts.append({"function_response": response})
         return {"role": "user", "parts": parts}
 
+    def _stand_ins(self, model: str) -> list[str]:
+        if self._ids is None:
+            try:
+                self._ids = [m["id"] for m in self.models()]
+            except TraderError:
+                return []  # the overload is what the user should hear about
+        return stand_ins(model, self._ids)
+
+    def _contents(self, model: str, chosen: str, history: list[dict]) -> list:
+        """The history as `model` can read it. Signed reasoning is only valid for the model that wrote it."""
+        out = []
+        for message in history:
+            m = {k: v for k, v in message.items() if k != "model"}
+            if m["role"] == "model" and message.get("model", chosen) != model:
+                m["parts"] = [{**{k: v for k, v in p.items() if k != "thought_signature"},
+                               **({"thought_signature": self.NO_SIGNATURE} if p.get("function_call") and p.get("thought_signature") else {})}
+                              for p in m.get("parts") or []]
+                m["parts"] = [p for p in m["parts"] if p and not p.get("thought")] or [{"text": "(no reply)"}]
+            out.append(self.types.Content.model_validate(m))
+        return out
+
     def stream(self, model, system, tools, history, must_call=False, max_tokens=MAX_TOKENS):
+        """When Google is overloaded, another model on the same key answers instead, as long as nothing was shown of the first reply."""
+        overload, waiting = None, [model]
+        if model in self._busy:
+            overload = TraderError("")
+            waiting = sorted([model, *self._stand_ins(model)], key=lambda i: i in self._busy)
+        while waiting:
+            trying, shown = waiting.pop(0), False
+            try:
+                for item in self._stream(trying, model, system, tools, history, must_call, max_tokens):
+                    if isinstance(item, Turn) and trying != model:
+                        item.stood_in = trying
+                    shown = True
+                    yield item
+                return
+            except TraderError as e:
+                code = e.code
+                # A stand-in may also be one this key can't use, so any refusal of it means trying the next.
+                if shown or code != self.OVERLOADED and (trying == model or code < 400):
+                    raise
+                log.warning("%s couldn't answer (%s)", trying, code)
+                self._busy.add(trying)
+                if not overload:
+                    overload, waiting = e, self._stand_ins(model)
+        problem = TraderError("Google's Gemini servers are overloaded, and no other model on your key at the same price level or lower could answer. "
+                              "Try again in a few minutes.")
+        problem.unbilled = True
+        raise problem
+
+    def _stream(self, model, chosen, system, tools, history, must_call, max_tokens):
         t = self.types
         force = {"tool_config": t.ToolConfig(function_calling_config=t.FunctionCallingConfig(mode="ANY"))} if must_call else {}
         config = t.GenerateContentConfig(
@@ -169,7 +254,7 @@ class GeminiProvider:
                 t.FunctionDeclaration(name=x["name"], description=x["description"], parameters_json_schema=x["schema"])
                 for x in tools])],
             **force, automatic_function_calling=t.AutomaticFunctionCallingConfig(disable=True))
-        contents = [t.Content.model_validate(m) for m in history]
+        contents = self._contents(model, chosen, history)
         parts, finish, usage, blocked = [], None, None, False
         chunks = self._guard(lambda: iter(self.client.models.generate_content_stream(
             model=model, contents=contents, config=config)))
@@ -198,7 +283,7 @@ class GeminiProvider:
         wrote = ((usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)) if usage else 0
         yield Turn(
             usage=[{"model": model, "input": read, "cached": 0, "written": 0, "output": wrote}],
-            message=t.Content(role="model", parts=parts).model_dump(mode="json", exclude_none=True),
+            message={**t.Content(role="model", parts=parts).model_dump(mode="json", exclude_none=True), "model": model},
             calls=calls, stop=stop,
             tokens={"input": read, "output": wrote})
 

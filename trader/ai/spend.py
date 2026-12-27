@@ -8,7 +8,7 @@ from datetime import datetime
 
 from .. import db
 from ..errors import TraderError
-from .providers import Turn
+from .providers import Turn, gemini_rank
 
 # US dollars per million tokens: input, output, and what reading from the cache costs as a share of input.
 # Anthropic's list from December 2026. Gemini's are on the high side on purpose, because Google changes them per version.
@@ -30,7 +30,7 @@ class LimitReached(TraderError):
 
 def price(model: str, tokens: int = 0) -> tuple[float, float, float]:
     if "gemini" in model:
-        return (0.5, 3, 1) if "flash-lite" in model else (1.5, 9, 1) if "flash" in model else (4, 20, 1)
+        return {0: (0.5, 3, 1), 1: (1.5, 9, 1)}.get(gemini_rank(model), (4, 20, 1))
     found = next((p[1:] for p in PRICES if model.startswith(p[0])), HIGHEST)
     return (0.5, 2.5, 0.1) if model.startswith("claude-haiku-5-5") and tokens > LONG else found
 

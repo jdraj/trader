@@ -163,7 +163,7 @@ def send(text: str, provider_name: str, chat_id: int | None, screen: dict, want_
 
     reply = {"role": "ai", "text": "", "steps": []}
     view.append(reply)
-    tokens, note = {"input": 0, "output": 0}, None
+    tokens, note, stood_in = {"input": 0, "output": 0}, None, None
     for _ in range(MAX_STEPS):
         turn = None
         if reply["text"] and not reply["text"].endswith("\n\n"):
@@ -175,6 +175,7 @@ def send(text: str, provider_name: str, chat_id: int | None, screen: dict, want_
             else:
                 reply["text"] += item
                 yield {"type": "text", "text": item}
+        stood_in = turn.stood_in or stood_in
         for k in tokens:
             tokens[k] += turn.tokens[k]
         if turn.stop == "refused":
@@ -226,4 +227,6 @@ def send(text: str, provider_name: str, chat_id: int | None, screen: dict, want_
         save()
     reply["tokens"] = tokens
     save()
-    yield {"type": "done", "note": note, "tokens": tokens, "model": model}
+    if stood_in:
+        note = " ".join(filter(None, [f"{model} was overloaded, so {stood_in} answered.", note]))
+    yield {"type": "done", "note": note, "tokens": tokens, "model": stood_in or model}
