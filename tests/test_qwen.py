@@ -57,7 +57,10 @@ def test_used_up_free_tokens_are_explained(server):  # noqa: F811
 
 
 def test_qwen_prices():
-    assert spend.price("qwen4-max")[:2] == (1.5, 4.5) and spend.price("qwen3.8-max")[:2] == (2, 6) and spend.price("qwen3.8-flash")[:2] == (0.15, 0.47)
+    # input, output and cached input from Qwen Cloud's price list
+    for model, into, out, cached in (("qwen4-max", 1.5, 4.5, 0.075), ("qwen3.8-max", 2, 6, 0.25), ("qwen3.8-flash", 0.15, 0.47, 0.016)):
+        found = spend.price(model)
+        assert found[:2] == (into, out) and found[0] * found[2] == pytest.approx(cached, abs=0.0001)
 
 
 def test_the_tracker_counts_answers_requests_and_failures(server, client, monkeypatch):  # noqa: F811

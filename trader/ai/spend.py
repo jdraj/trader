@@ -18,7 +18,7 @@ PRICES = [
     ("claude-sonnet-5-6", 2, 10, 0.05), ("claude-sonnet-5-5", 2, 10, 0.05), ("claude-sonnet-5", 2, 10, 0.1), ("claude-sonnet", 3, 15, 0.1),
     ("claude-haiku-5-5", 0.1, 0.5, 0.1), ("claude-haiku", 1, 5, 0.1),
     # Qwen Cloud, Singapore, December 2026. Its free tokens and discounts are not taken off.
-    ("qwen4-max", 1.5, 4.5, 0.1), ("qwen3.8-max", 2, 6, 0.125), ("qwen3.8-flash", 0.15, 0.47, 0.125)]
+    ("qwen4-max", 1.5, 4.5, 0.05), ("qwen3.8-max", 2, 6, 0.125), ("qwen3.8-flash", 0.15, 0.47, 0.107)]
 HIGHEST = (10, 50, 0.1)  # for a model this list doesn't know
 LONG = 100_000  # above this, Haiku 5.5 costs five times as much
 DEFAULT_LIMIT = 0.50
