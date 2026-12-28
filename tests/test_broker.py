@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from trader import broker, db, market
 from trader.ai import tools
 from trader.errors import TraderError
+from trader.guard import ACCEPT
 
 PAPER, REAL = str(PAPER), str(REAL)
 
@@ -20,7 +21,7 @@ def opend(monkeypatch):
     monkeypatch.setattr(market, "candles", candles)
     monkeypatch.setattr(broker, "_link", broker.Link())
     server = FakeOpenD()
-    server.prices = prices
+    server.prices, server.worth = prices, 200_000
     broker.configure(on=True, port=server.port)
     yield server
     broker._link.close()
@@ -50,7 +51,7 @@ def test_accounts(opend):
     s = broker.status()
     assert s["connected"] and [(a["id"], a["real"], a["currency"]) for a in s["accounts"]] == [(PAPER, False, "USD"), (REAL, True, "MYR")]
     a = broker.account(REAL)
-    assert a["label"].endswith("4321") and a["total"] == 9000 and a["positions"] == []
+    assert a["label"].endswith("4321") and a["total"] == 200_000 and a["positions"] == []
 
 
 def test_nothing_is_sent_before_approval_and_only_once_after(opend):
@@ -69,8 +70,8 @@ def test_double_click_sends_one_order(opend, monkeypatch):
     t = buy()
     check = broker._check
 
-    def second_click_wins(*args):
-        check(*args)
+    def second_click_wins(*args, **kw):
+        check(*args, **kw)
         monkeypatch.setattr(broker, "_check", check)
         broker.approve(t["id"])
     monkeypatch.setattr(broker, "_check", second_click_wins)
@@ -137,7 +138,7 @@ def test_lost_reply_is_looked_up_and_never_resent(opend, monkeypatch):
 def test_locked_and_rejected(opend):
     broker.configure(real=True)
     opend.locked = True
-    t = broker.approve(buy(REAL)["id"])
+    t = broker.approve(buy(REAL)["id"], ACCEPT)
     assert t["status"] == "failed" and "OpenD window" in t["message"]
     opend.reject = "Market is closed"
     t = broker.approve(buy()["id"])
@@ -214,7 +215,7 @@ def test_stop_loss_gives_up_and_says_so_when_shares_are_gone(opend, monkeypatch)
 
 def test_bursa_shares_with_real_money(opend):
     broker.configure(real=True)
-    t = broker.approve(broker.create(REAL, "1155.KL", "buy", "limit", 100, 10)["id"])
+    t = broker.approve(broker.create(REAL, "1155.KL", "buy", "limit", 100, 10)["id"], ACCEPT)
     assert (t["status"], t["currency"]) == ("filled", "MYR")
     p = broker.account(REAL)["positions"][0]
     assert (p["symbol"], p["qty"], p["currency"]) == ("1155.KL", 100, "MYR")

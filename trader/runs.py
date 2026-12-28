@@ -10,7 +10,7 @@ import time
 
 import pandas as pd
 
-from . import alerts, automation, broker, db, indicators, live, market, options, strategies
+from . import alerts, broker, db, indicators, live, market, options, strategies
 from .errors import TraderError
 from .strategy import Strategy, costs_for, default_costs, distances, quantity, signals, with_company
 
@@ -86,12 +86,27 @@ def stop(run_id: int | None = None, env: str | None = None, message: str = "Stop
 
 
 def stop_everything() -> dict:
-    """Stops every strategy, withdraws every order waiting for approval, and cancels buys that Moomoo hasn't filled yet.
-    Shares and stop losses stay as they are."""
-    out = {"simulation": automation.stop(), "moomoo": stop(), "withdrawn": 0, "cancelled": 0, "problems": []}
+    """For real money only: stops every strategy, withdraws every order waiting for approval, and cancels buys that Moomoo hasn't filled yet,
+    also those placed in Moomoo's own app. Shares and stop losses stay as they are, and so do Paper Trading and simulation."""
+    out = {"strategies": stop(env="real"), "withdrawn": 0, "cancelled": 0, "problems": []}
     with db.connect() as c:
-        out["withdrawn"] = c.execute("UPDATE tickets SET status='dismissed', message='You stopped everything' WHERE status='waiting' AND COALESCE(why,'')!='stop'").rowcount
-    for t in db.rows(f"SELECT * FROM tickets WHERE side='buy' AND status IN {GOING}"):
+        out["withdrawn"] = c.execute("UPDATE tickets SET status='dismissed', message='You stopped everything' WHERE env='real' AND status='waiting' AND COALESCE(why,'')!='stop'").rowcount
+    done = set()
+    if broker.config()["on"]:
+        try:
+            for a in [a for a in broker.accounts() if a["real"]]:
+                for o in broker.open_buys(a):
+                    done |= {o["id"], o["remark"]}
+                    try:
+                        broker.cancel(a["id"], o["id"])
+                        out["cancelled"] += 1
+                    except TraderError as e:
+                        out["problems"].append(f"Buy {o['qty']:g} {o['symbol']}: {e}")
+        except TraderError as e:
+            out["problems"].append(f"Trader couldn't look for buys that are still open. {e}")
+    for t in db.rows(f"SELECT * FROM tickets WHERE env='real' AND side='buy' AND status IN {GOING}"):
+        if t["order_id"] in done or broker.tag(t["id"]) in done:
+            continue
         try:
             if broker.cancel_ticket(t):
                 out["cancelled"] += 1
@@ -183,9 +198,7 @@ def day_result(env: str) -> float:
             continue
         result = _value(r, new) if had <= 0 else sum(f["qty"] * f["price"] * (1 if f["side"] == "sell" else -1) for f in new) + _sum(fills) * newest_price(r["symbol"])
         if had > 0:
-            days = market.candles(r["symbol"], "1d")[0]
-            before = days[[d.date() < pd.Timestamp(begins, unit="s").date() for d in days.index]]
-            result -= had * float((before if len(before) else days)["close"].iloc[-1])
+            result -= had * market.close_before(r["symbol"], begins)
         total += broker.in_ringgit(result, r["currency"])
     return total
 
@@ -276,17 +289,26 @@ def step(r: dict) -> None:
     db.run("UPDATE runs SET last_bar=?, message=? WHERE id=? AND active=1", (bar.timestamp(), message, r["id"]))
 
 
+def _refused(r: dict, why: str) -> str:
+    alerts.tell(f"Skipped a buy signal for {r['symbol']}", f"{r['name']}: {why} {r['label']}.", "order", r["symbol"])
+    return f"Buy signal, but skipped. {why}"
+
+
 def _enter(r: dict, spec: Strategy, closed: pd.DataFrame, info, bar: pd.Timestamp) -> str:
     price, lot = broker.quote(r["symbol"])["price"], broker.lot_size(r["symbol"], info)
     stop_d, target_d = distances(spec, price, float(indicators.atr(closed)["value"].iloc[-1]))
     qty = quantity(spec, r["budget"], price, stop_d, lot, costs_for(r["symbol"], default_costs(r["currency"])))
     if qty <= 0:
         return f"Buy signal, but {r['currency']} {r['budget']:,.0f} isn't enough for {f'one lot of {lot:g}' if lot > 1 else 'one share'}"
-    guard = round_price(price - stop_d, r["currency"]) if stop_d and stop_d < price else None
-    if stop_d and not guard:
+    from . import guard
+    stop_at = round_price(price - stop_d, r["currency"]) if stop_d and stop_d < price else None
+    if stop_d and not stop_at:
         return "Buy signal, but its stop loss would be below zero"
     goal = round_price(price + target_d, r["currency"]) if target_d else None
-    made = _write(r, "buy", qty, "entry", f"{r['name']} gave its buy signal on the {_bar_name(r, bar)}.", bar.timestamp(), guard, goal)
+    try:
+        made = _write(r, "buy", qty, "entry", f"{r['name']} gave its buy signal on the {_bar_name(r, bar)}.", bar.timestamp(), stop_at, goal)
+    except guard.Refused as e:  # trying again before the next bar wouldn't change much
+        return _refused(r, str(e))
     return "Buy signal: waiting for your approval" if made else "Stopped"
 
 

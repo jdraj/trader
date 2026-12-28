@@ -20,6 +20,7 @@ class FakeOpenD:
         self.orders, self.positions, self.placed = [], [], []
         self.options, self.history, self.history_error = False, {}, None  # code: (time, price)
         self.spans = []  # which days were asked for
+        self.worth, self.shorts = 9000, set()  # the account's value, and codes held short
         self.quotes, self.asked = {}, 0  # code: price now and at the close before
         self.locked, self.reject, self.lose_reply, self.fill = False, None, False, True
         self.server = socket.create_server(("127.0.0.1", 0))
@@ -118,12 +119,13 @@ class FakeOpenD:
             real = q.header.trdEnv == 1
             if name == "Trd_GetFunds":
                 f = s.funds
-                f.power, f.totalAssets, f.cash, f.marketVal, f.frozenCash, f.debtCash, f.avlWithdrawalCash = 5000, 9000, 5000, 4000, 0, 0, 5000
+                f.power, f.totalAssets, f.cash, f.marketVal, f.frozenCash, f.debtCash, f.avlWithdrawalCash = 5000, self.worth, 5000, 4000, 0, 0, 5000
                 f.currency = q.currency
             elif name == "Trd_GetPositionList":
                 for code, market, qty in self.positions:
-                    s.positionList.add(positionID=1, positionSide=0, code=code, name=code, qty=qty, canSellQty=qty, price=110, costPrice=100, val=qty * 110,
-                                       plVal=qty * 10, averageCostPrice=100, unrealizedPL=qty * 10, currency={71: 8}.get(market, 2), secMarket=market)
+                    price = self.quotes.get(code, (110,))[0]
+                    s.positionList.add(positionID=1, positionSide=1 if code in self.shorts else 0, code=code, name=code, qty=qty, canSellQty=qty, price=price, costPrice=100, val=qty * price,
+                                       plVal=qty * (price - 100), averageCostPrice=100, unrealizedPL=qty * (price - 100), currency={71: 8}.get(market, 2), secMarket=market)
             elif name in ("Trd_GetOrderList", "Trd_GetHistoryOrderList"):
                 wanted = list(q.filterConditions.orderIDExList)
                 s.orderList.extend(o for o, r in self.orders if r == real and (not wanted or o.orderIDEx in wanted))
@@ -158,3 +160,11 @@ class FakeOpenD:
                     if o.orderIDEx == q.orderIDEx:
                         o.orderStatus = 15
                 s.orderID, s.orderIDEx = 0, q.orderIDEx
+
+
+def byhand(opend, side, code, qty, price, at="2024-03-06 10:00:00", open=False, real=True):
+    """An order the user placed in Moomoo's own app."""
+    C, n = opend.common, f"H{len(opend.orders)}"
+    opend.orders.append((C.Order(trdSide={"BUY": 1, "SELL": 2}[side], orderType=1, orderStatus=5 if open else 11, orderID=900 + len(opend.orders), orderIDEx=n, code=code, name=code, qty=qty, price=price,
+                                 createTime=at, updateTime=at, fillQty=0 if open else qty, fillAvgPrice=0 if open else price, secMarket=2, currency=2, trdMarket=2), real))
+    return opend.orders[-1][0]

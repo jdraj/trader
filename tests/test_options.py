@@ -151,6 +151,9 @@ def test_real_money_needs_its_own_switch_and_counts_100_shares(opend):
     with pytest.raises(TraderError, match="RM8,080"):
         buy(REAL)
     broker.configure(largest=9000)
+    with pytest.raises(TraderError, match="could lose 89.8% of the account"):
+        buy(REAL)
+    opend.worth = 1_000_000
     t = buy(REAL)
     broker.configure(real_options=False)
     with pytest.raises(TraderError, match="switched off"):

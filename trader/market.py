@@ -230,6 +230,13 @@ def closed_bars(frame: pd.DataFrame, interval: str, at: float | None = None) -> 
     return frame[frame.index + pd.Timedelta(seconds=INTERVALS[interval]) <= at_ts]
 
 
+def close_before(symbol: str, at: float) -> float:
+    """The last daily close before a moment, or the first one known."""
+    days, day = candles(symbol, "1d")[0], pd.Timestamp(at, unit="s").date()
+    before = days[[d.date() < day for d in days.index]]
+    return float((before if len(before) else days)["close"].iloc[-1 if len(before) else 0])
+
+
 def search(query: str) -> list[dict]:
     query = query.strip()
     if not query:

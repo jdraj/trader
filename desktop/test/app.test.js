@@ -113,14 +113,18 @@ async function main() {
   await page.locator("canvas").first().waitFor();
   console.log("ok  data from an older copy comes over");
 
-  // The strategy that came over is running again, and one button stops it.
+  // The strategy that came over is running again. The button is for real money only, so it leaves the simulation alone.
+  const stop = page.getByRole("button", { name: "Stop everything" });
   assert.equal((await call(page, "GET", "busy")).data.automations, 1);
-  await page.getByRole("button", { name: "Stop everything" }).click();
+  assert.equal(await stop.count(), 0);
+  assert.equal((await call(page, "PUT", "moomoo", { real: true })).status, 200);
+  await stop.click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop everything" }).click();
-  await page.getByText(/^Everything is stopped/).waitFor();
-  assert.equal((await call(page, "GET", "busy")).data.automations, 0);
-  await page.getByRole("button", { name: "Stop everything" }).waitFor({ state: "detached" });
-  console.log("ok  one button stops everything");
+  await page.getByText(/^No real-money strategies or orders/).waitFor();
+  assert.equal((await call(page, "GET", "busy")).data.automations, 1);
+  assert.equal((await call(page, "PUT", "moomoo", { real: false })).status, 200);
+  await stop.waitFor({ state: "detached" });
+  console.log("ok  the stop button is for real money only");
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByText(/^Trader \d+\.\d+\.\d+$/).waitFor();

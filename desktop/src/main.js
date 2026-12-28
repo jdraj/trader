@@ -80,13 +80,13 @@ function createTray() {
 
 async function stopEverything() {
   if (!address) return;
-  const { response } = await dialog.showMessageBox({ type: "warning", title: "Trader", message: "Stop everything?", detail: "This stops every strategy, withdraws orders waiting for your approval, and cancels buys Moomoo hasn't filled yet. Shares you hold and their stop losses stay.", buttons: ["Stop everything", "Cancel"], defaultId: 0, cancelId: 1 });
+  const { response } = await dialog.showMessageBox({ type: "warning", title: "Trader", message: "Stop everything with real money?", detail: "This stops every strategy on your real account, withdraws its orders waiting for your approval, and cancels buys that haven't filled yet, also those you placed in the Moomoo app. What you hold and its stop losses stay. Simulation and Paper Trading keep running.", buttons: ["Stop everything", "Cancel"], defaultId: 0, cancelId: 1 });
   if (response !== 0) return;
   const r = await fetch(`${address}/api/stop-everything`, { method: "POST" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
   send("orders:changed");
   if (!r) notify("Not everything stopped", "Trader didn't answer. Open it and try again.");
-  else if (r.problems.length) notify("Check the Moomoo app", `Strategies are stopped, but an order may still be open. ${r.problems[0]}`);
-  else notify("Everything is stopped", `${r.simulation + r.moomoo} strategies stopped, ${r.withdrawn} orders withdrawn, ${r.cancelled} cancelled at Moomoo.`);
+  else if (r.problems.length) notify("Check the Moomoo app", `Real-money strategies are stopped, but an order may still be open. ${r.problems[0]}`);
+  else notify("Real-money trading is stopped", `${r.strategies} strategies stopped, ${r.withdrawn} orders withdrawn, ${r.cancelled} cancelled at Moomoo.`);
 }
 
 async function problem(title, text) {

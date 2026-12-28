@@ -242,8 +242,30 @@ Open a strategy, choose **Run it**, then **Moomoo**. Say which account, how much
   sale doesn't happen. On a Paper Trading account, Trader watches the stop loss and writes a sell order. A take profit is always watched by Trader.
 - **Daily loss limit**, RM1,000 unless you change it in Settings: when strategies lose that much since 8 am Malaysian time, before fees, Trader stops
   them and won't buy in that kind of account until the next day. It doesn't sell what they hold.
-- **Stop everything**, at the top of the window and in the menu of the icon next to the clock, stops all strategies, withdraws waiting orders and
-  cancels buys that haven't filled. Shares and stop losses stay.
+- **Stop everything**, at the top of the window and in the menu of the icon next to the clock, is for real money only. It stops strategies on the real
+  account, withdraws its waiting orders and cancels buys that haven't filled, also those placed in the Moomoo app. Shares and stop losses stay, and
+  simulation and Paper Trading keep running.
+
+### Limits for real money
+
+These hold back buys on a real Moomoo account, never sales, Paper Trading or simulation. Change them in Settings, under Moomoo. Trader checks them
+when an order is written and again when you approve it.
+
+| Limit | At first | What counts |
+| --- | --- | --- |
+| Risk per trade | 1% of the account | The loss at the stop loss. For an option, its whole price. |
+| In one share | 20% | What you hold, its options, and buys on their way. |
+| Open risk | 5% | The loss if every stop loss were hit at once, from today's prices. Shares without a stop loss aren't in it, and Trader says how much that is. |
+| Loss in a day | 3% | All trades since 8 am Malaysian time, also those placed in the Moomoo app, before fees, counting what you still hold. |
+| Loss in a week | 6% | The same, since Monday, 8 am. |
+| Losses in a row | 3 trades | Buying pauses until 8 am the next day. Looks at the last 85 days of orders. |
+
+- A buy without a stop loss needs a typed confirmation.
+- Before you approve, Trader warns about results due within 2 days, a price that moved more than 1% since the suggestion, and a possible duplicate.
+  Results dates come from Yahoo Finance and can be missing.
+- If Moomoo doesn't say what the account is worth, Trader refuses to buy. If it can't work out your losses, it says so and asks for the typed
+  confirmation.
+- Reaching a loss limit also stops strategies on that account. Nothing is sold, and buys already at Moomoo can still fill.
 
 ## Trading journal
 
