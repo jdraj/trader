@@ -3,6 +3,7 @@ import { api } from "./api";
 import { desktop, UpdateSign, Welcome } from "./desktop";
 import { AlertEditor, openEvent, useAlertNews } from "./panels/Alerts";
 import { ReviewOrder } from "./panels/Moomoo";
+import { ReviewStep } from "./panels/Plans";
 import { StopEverything } from "./panels/Runs";
 import { SymbolSearch } from "./panels/SymbolSearch";
 import { attempt, useApp, type View } from "./store";
@@ -53,6 +54,7 @@ export default function App() {
         <Button small kind="primary" onClick={() => s.set({ view: "chart", side: "order", sideOpen: true })}>Trade</Button></header>
       <main>
         {!!s.moomoo?.waiting && !(s.view === "accounts" && s.accountsTab === "moomoo") && <div className="approval-band"><Icon name="accounts" size={18} /><span>{s.moomoo.waiting === 1 ? "A Moomoo order is" : `${s.moomoo.waiting} Moomoo orders are`} waiting for your approval</span><Button small kind="primary" onClick={() => s.set({ view: "accounts", accountsTab: "moomoo" })}>Review</Button></div>}
+        {!!s.busy?.steps.length && <div className="approval-band"><Icon name="strategies" size={18} /><span>{s.busy.steps.length === 1 ? `A step of your plan for ${s.busy.steps[0].symbol} is` : `${s.busy.steps.length} steps of your plans are`} waiting for your approval</span><Button small kind="primary" onClick={() => s.set({ reviewingStep: s.busy!.steps[0].id })}>Review</Button></div>}
         {s.view === "chart" && <ChartView />}
         {(s.view === "markets" || s.view === "company" || s.view === "screener") && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Page /></Suspense>}
         {s.view === "strategies" && <Suspense fallback={<div className="loading"><span className="spinner" /></div>}><Strategies /></Suspense>}
@@ -66,6 +68,7 @@ export default function App() {
       </main>
       <Strip />
       {s.reviewing !== null && <ReviewOrder id={s.reviewing} />}
+      {s.reviewingStep !== null && <ReviewStep key={s.reviewingStep} id={s.reviewingStep} />}
       {s.alerting && <AlertEditor />}
       <Welcome />
       {s.searchOpen && <SymbolSearch />}

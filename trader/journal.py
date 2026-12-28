@@ -97,7 +97,7 @@ def _wrote(remark, order_id) -> dict:
 
 
 def _setup(source: str) -> str | None:
-    m = re.match(r"(?:automation|strategy): (.+)", source)
+    m = re.match(r"(?:automation|strategy|step plan): (.+)", source)
     return m[1] if m else None
 
 

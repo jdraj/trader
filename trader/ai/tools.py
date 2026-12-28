@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationError
 
-from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, lessons, market, news, notes, odds, options, paper, portfolio, runs, strategies, study, suggestions
+from .. import alerts, automation, backtest, brain, broker, company, filings, ideas, indicators, journal, lessons, market, news, notes, odds, options, paper, plans, portfolio, runs, strategies, study, suggestions
 from ..errors import TraderError
 from ..strategy import Group, Sizing, Stop, Strategy, Strict, Target
 
@@ -110,7 +110,7 @@ class RunBacktest(Strict):
 
 
 class ListAccounts(Strict):
-    """List the simulation accounts with balances, positions, recent orders and running automations."""
+    """List the simulation accounts with balances, positions, recent orders and running automations, and the user's step plans, which only the user can start or approve."""
 
 
 class CreateAccount(Strict):
@@ -414,7 +414,7 @@ def run_backtest(a: RunBacktest, emit):
 
 def list_accounts(a, emit):
     return {"accounts": [{**x, "recent_orders": paper.orders(x["id"], 15)} for x in paper.accounts()],
-            "automations": automation.listing()}
+            "automations": automation.listing(), "step_plans": [{k: x[k] for k in ("symbol", "label", "plan", "active", "held", "done", "stop", "result", "message")} for x in plans.listing()[:10]]}
 
 
 def search_news(a: SearchNews, emit):

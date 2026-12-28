@@ -16,6 +16,8 @@ def start(strategy_id: int, account_id: int, symbol: str, interval: str) -> dict
     frame, info = market.candles(symbol, interval)
     if info.currency != acct["currency"]:
         raise TraderError(f"{info.symbol} trades in {info.currency}, but this account holds {acct['currency']}.")
+    from . import plans
+    plans.using("sim", account_id, info.symbol)
     closed = market.closed_bars(frame, interval)
     if closed.empty:
         raise TraderError("There isn't enough price history to start.")

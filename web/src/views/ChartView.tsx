@@ -5,6 +5,7 @@ import { price, signedPercent, toChartTime, tone } from "../format";
 import { useLiveBar, useTick, type Tick } from "../live";
 import { analyze, Assistant, onScreen, useAssistantBusy } from "../panels/Assistant";
 import { OpenOrders, openRows, Orders, Positions } from "../panels/Orders";
+import { Plans, usePlans } from "../panels/Plans";
 import { Ticket, emptyDraft, type Draft } from "../panels/Ticket";
 import { Watchlist } from "../panels/Watchlist";
 import { CHARTS, INTERVALS, attempt, useApp } from "../store";
@@ -98,13 +99,14 @@ function Layouts({ close }: { close: () => void }) {
 
 export default function ChartView() {
   const s = useApp(), busy = useAssistantBusy();
-  const [draft, setDraft] = useState<Draft>(emptyDraft), [bottom, setBottom] = useState<"positions" | "orders" | "history">("positions"), [adding, setAdding] = useState<Study | null>(null), [now, setNow] = useState<Live>({});
+  const [draft, setDraft] = useState<Draft>(emptyDraft), [bottom, setBottom] = useState<"positions" | "orders" | "history" | "plans">("positions"), [adding, setAdding] = useState<Study | null>(null), [now, setNow] = useState<Live>({});
   const { shown, tick, last } = now.shown?.instrument.symbol === s.symbol ? now : { shown: undefined, tick: undefined, last: undefined };
   const account = s.accounts.find((a) => a.id === s.accountId);
   const { data: orders = [] } = usePolled<Order[]>(() => (account ? api(`accounts/${account.id}/orders`) : Promise.resolve([])), `${account?.id}|${s.ordersTurn}`);
   const [heldOrders, setHeldOrders] = useState<{ id?: number; rows: Order[] }>({ rows: [] });
   if (orders.length && (heldOrders.rows !== orders)) setHeldOrders({ id: account?.id, rows: orders });
   const list = orders.length ? orders : heldOrders.id === account?.id && account?.stats.n ? heldOrders.rows : orders;
+  const { rows: plans, reload: plansAgain } = usePlans();
   const open = list.filter((o) => o.status === "open"), change = moved(shown, tick, last);
   const drawn = (s.drawings[s.symbol]?.length ?? 0) + (s.aiLevels[s.symbol]?.length ?? 0), others = TOOLS.filter(([k]) => !["level", "trend", "measure"].includes(k)), using = others.find(([k]) => k === s.mode);
   const tool = (kind: ShapeKind) => { const [, text, how] = TOOLS.find(([k]) => k === kind)!; return <Button key={kind} kind="ghost" small icon={kind} aria-label={text} title={`${text}: ${how[0].toLowerCase()}${how.slice(1)}`} aria-pressed={s.mode === kind} onClick={() => s.set({ mode: s.mode === kind ? "none" : kind })} />; };
@@ -133,9 +135,9 @@ export default function ChartView() {
       {s.watchOpen && <Watchlist />}
       <div className="chart-grid" data-grid={s.grid}>{Array.from({ length: CHARTS[s.grid] }, (_, i) => <Pane key={i} i={i} many={s.grid !== "1"} account={account} list={list} draft={draft} setDraft={setDraft} report={setNow} />)}</div>
       {s.bottomOpen && <section className="bottom panel" aria-label="Positions and orders">
-        <Tabs label="Positions and orders" value={bottom} onChange={setBottom} options={[["positions", "Positions", account?.positions.length], ["orders", "Open orders", openRows(open).length], ["history", "History"]]}
-          end={account && <Select label="Simulation account" value={String(account.id)} onChange={(v) => s.set({ accountId: +v })} options={s.accounts.map((a) => [String(a.id), `${a.name} (${a.currency})`])} />} />
-        {account ? bottom === "positions" ? <Positions account={account} orders={list} /> : bottom === "orders" ? <OpenOrders orders={open} /> : <Orders rows={list.filter((o) => o.status !== "open")} /> : <p className="empty">Create a simulation account to start trading.</p>}
+        <Tabs label="Positions and orders" value={bottom} onChange={setBottom} options={[["positions", "Positions", account?.positions.length], ["orders", "Open orders", openRows(open).length], ["history", "History"], ["plans", "Step plans", plans.filter((p) => p.active).length]]}
+          end={bottom !== "plans" && account && <Select label="Simulation account" value={String(account.id)} onChange={(v) => s.set({ accountId: +v })} options={s.accounts.map((a) => [String(a.id), `${a.name} (${a.currency})`])} />} />
+        {bottom === "plans" ? <Plans rows={plans} reload={plansAgain} accounts /> : account ? bottom === "positions" ? <Positions account={account} orders={list} /> : bottom === "orders" ? <OpenOrders orders={open} /> : <Orders rows={list.filter((o) => o.status !== "open")} /> : <p className="empty">Create a simulation account to start trading.</p>}
       </section>}
       {s.sideOpen && <aside className="side-panel panel" aria-label="Trade and assistant">
         <Tabs label="Side panel" value={s.side} onChange={(side) => s.set({ side })} options={[["assistant", "Assistant"], ["order", "Place order"]]} />

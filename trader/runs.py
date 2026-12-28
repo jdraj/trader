@@ -57,6 +57,8 @@ def start(strategy_id: int, account_id: str, symbol: str, interval: str, budget:
         most = broker.config()["largest"]
         if broker.in_ringgit(budget, currency) > most:
             raise TraderError(f"That is more than your limit of RM{most:,.0f} per buy. Use less money, or change the limit in Settings.")
+    from . import plans
+    plans.using(env, a["id"], symbol)
     frame, info, source = _bars(symbol, interval)
     closed = market.closed_bars(frame, interval, db.now())
     if closed.empty:
