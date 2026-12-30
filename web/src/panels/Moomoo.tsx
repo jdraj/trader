@@ -17,6 +17,9 @@ export const line = (t: LiveTicket) => `${t.side === "buy" ? "Buy" : "Sell"} ${a
 export const STATUS: Record<LiveTicket["status"], string> = { waiting: "Waiting for you", sending: "Sending", sent: "At Moomoo", filled: "Filled", cancelled: "Cancelled", failed: "Not accepted", unclear: "Unclear", dismissed: "Dismissed", expired: "Expired" };
 export const STOP: Record<string, string> = { waiting: "goes in after the buy fills", sending: "being placed", placed: "in place at Moomoo", failed: "NOT in place", unclear: "unclear, check the Moomoo app", releasing: "being cancelled for a sale", released: "cancelled for a sale", filled: "sold these shares", gone: "NOT in place, cancelled at Moomoo" };
 
+/** Moomoo takes no real orders for Malaysian shares from other programs. The server refuses them too, in `broker.by_hand`. */
+export const byHand = (symbol: string, real: boolean) => (real && symbol.endsWith(".KL") ? `Moomoo doesn't take real orders for Malaysian shares from Trader. Buy or sell ${symbol} in the Moomoo app instead.` : null);
+
 /** Order form for a Moomoo account. It writes the order, and the review dialog sends it. */
 export function LiveOrder({ account, picker, instrument, last, draft, up }: { account: MoomooAccount; picker: ReactNode; instrument: Instrument; last: number; draft: Draft; up: (p: Partial<Draft>) => void }) {
   const s = useApp(), [busy, setBusy] = useState(false), type = draft.type === "stop" ? "limit" : draft.type === "plan" ? "market" : draft.type;
@@ -27,6 +30,8 @@ export function LiveOrder({ account, picker, instrument, last, draft, up }: { ac
     setBusy(false);
     if (t) { s.set({ reviewing: t.id }); s.loadMoomoo(); }
   };
+  const blocked = byHand(instrument.symbol, account.real);
+  if (blocked) return <div className="ticket">{picker}<Note>{blocked}</Note><p className="muted">To practise with it here, choose a simulation account.</p></div>;
   return (
     <form className="ticket" onSubmit={(e) => { e.preventDefault(); review(); }}>
       {picker}
