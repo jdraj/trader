@@ -5,7 +5,7 @@ from typing import Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import company, indicators
+from . import company, indicators, market
 from .errors import TraderError
 
 
@@ -159,16 +159,18 @@ def distances(strategy: Strategy, price: float, atr: float) -> tuple[float | Non
 
 
 def quantity(strategy: Strategy, equity: float, price: float, stop_distance: float | None, lot: float,
-             costs: "Costs") -> float:
-    """Units to trade: never more than the account can pay for, rounded down to whole lots."""
+             costs: "Costs", least: float = 0.0) -> float:
+    """Units to trade: never more than the account can pay for, rounded down to whole lots, or to a part of a US share in simulation."""
     if equity <= 0 or price <= 0:
         return 0.0
-    affordable = max(0.0, (equity - costs.per_order) / (price * (1 + costs.percent / 100) + costs.per_unit))
     if strategy.sizing.type == "risk_percent" and stop_distance:
         wanted = equity * strategy.sizing.value / 100 / stop_distance
     else:
         wanted = equity * strategy.sizing.value / 100 / price
-    return round(int(min(wanted, affordable) / lot + 1e-9) * lot, 8)
+    return market.round_down(min(wanted, costs.affordable(equity, price)), price, lot, least)
+
+
+SMALL_FEE = 0.99  # percent. For less than one share, Moomoo Malaysia charges this instead of its fee per order when it is lower
 
 
 class Costs(Strict):
@@ -179,7 +181,16 @@ class Costs(Strict):
     slippage_bps: float = Field(5, ge=0, le=1000)
 
     def fee(self, qty: float, price: float) -> float:
-        return self.per_order + abs(qty) * price * self.percent / 100 + abs(qty) * self.per_unit
+        value = abs(qty) * price
+        flat = self.per_order if abs(qty) >= 1 else min(self.per_order, value * SMALL_FEE / 100)
+        return flat + value * self.percent / 100 + abs(qty) * self.per_unit
+
+    def affordable(self, cash: float, price: float) -> float:
+        """The most that can be bought at this price, fees included."""
+        most = (cash - self.per_order) / (price * (1 + self.percent / 100) + self.per_unit)
+        if most < 1:
+            most = max(most, min(0.9999, cash / (price * (1 + (self.percent + SMALL_FEE) / 100) + self.per_unit)))
+        return max(0.0, most)
 
     def slip(self, price: float, buying: bool) -> float:
         return price * (1 + (1 if buying else -1) * self.slippage_bps / 10_000)

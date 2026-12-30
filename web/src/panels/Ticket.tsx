@@ -38,9 +38,13 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
   const size = () => {
     const each = draft.stop ? sign * (entry - draft.stop) : 0;
     if (!risk || each <= 0) return;
-    const c = presets?.[instrument.kind] ?? account.costs, most = (account.buying_power - c.per_order) / (entry * (1 + c.percent / 100 + c.slippage_bps / 10000) + c.per_unit);
-    const n = Math.floor(Math.min((account.equity * risk) / 100 / each, most) / instrument.lot + 1e-9) * instrument.lot;
-    up({ qty: Number(Math.max(n, 0).toFixed(4)) });
+    const c = presets?.[instrument.kind] ?? account.costs, cost = entry * (1 + c.percent / 100 + c.slippage_bps / 10000) + c.per_unit, parts = instrument.fractional && sign > 0, lot = parts ? 0.0001 : instrument.lot;
+    let most = (account.buying_power - c.per_order) / cost;
+    if (most < 1) most = Math.max(most, Math.min(0.9999, account.buying_power / (cost + entry * 0.0099))); // less than one share has a lower fee
+    const n = Number(Math.max(Math.floor(Math.min((account.equity * risk) / 100 / each, most) / lot + 1e-9) * lot, 0).toFixed(4));
+    const least = parts && n * entry < 5 ? Math.floor(n) : n;
+    if (parts && !least) return s.toast("That risk is too small. The smallest order for part of a share is US$5.", true);
+    up({ qty: least });
   };
   const send = async () => {
     setBusy(true);
@@ -63,7 +67,7 @@ export function Ticket({ instrument, last, draft, setDraft }: { instrument?: Ins
         <Field label="Stop loss"><NumberInput label="Stop loss" value={draft.stop} min={0} onChange={(v) => up({ stop: v })} placeholder="None" /></Field>
         <Field label="Take profit"><NumberInput label="Take profit" value={draft.target} min={0} onChange={(v) => up({ target: v })} placeholder="None" /></Field>
       </div>
-      <Field label="Quantity" hint={instrument.lot >= 100 ? `Traded in lots of ${instrument.lot}` : undefined}><NumberInput label="Quantity" value={draft.qty} min={0} onChange={(v) => up({ qty: v })} /></Field>
+      <Field label="Quantity" hint={instrument.lot >= 100 ? `Traded in lots of ${instrument.lot}` : instrument.fractional ? (draft.side === "buy" ? "Parts of a share are fine, from US$5" : "Parts of a share are fine if you hold them") : undefined}><NumberInput label="Quantity" value={draft.qty} min={0} onChange={(v) => up({ qty: v })} /></Field>
       <div className="sizer"><span>Size it to lose</span><NumberInput label="Percent of account to risk" value={risk} min={0.01} max={100} onChange={setRisk} unit="%" /><Button small disabled={!draft.stop || sign * (entry - draft.stop) <= 0} title={draft.stop ? undefined : "Set a stop loss first"} onClick={size}>Set quantity</Button></div>
       <dl className="summary">
         <div><dt>Order value</dt><dd>{draft.qty ? money(entry * draft.qty, instrument.currency) : ""}</dd></div>

@@ -76,16 +76,17 @@ def step(a: dict) -> None:
             stop_d, target_d = distances(spec, price, atr)
             costs = costs_for(a["symbol"], Costs.model_validate(acct["costs"]))
             # Leave room for the price to move a little before the order fills.
-            qty = quantity(spec, acct["equity"], price, stop_d, info.lot, costs)
+            lot, least = info.sizes(side > 0)
+            qty = quantity(spec, acct["equity"], price, stop_d, lot, costs, least)
             room = quantity(Strategy.model_validate({**spec.model_dump(), "sizing": {"type": "equity_percent", "value": 100}}),
-                            acct["buying_power"] * 0.99, price, None, info.lot, costs)
+                            acct["buying_power"] * 0.99, price, None, lot, costs, least)
             qty = min(qty, room)
             if qty > 0:
                 paper.place(a["account_id"], a["symbol"], "buy" if side > 0 else "sell", "market", qty,
                             source=source, stop_distance=stop_d, target_distance=target_d)
-                message = f"Entry signal: order for {qty:g} sent"
+                message = f"Entry signal: order for {qty:.10g} sent"
             else:
-                message = "Entry signal, but not enough buying power for one lot"
+                message = "Entry signal, but not enough buying power for one order"
         db.run("UPDATE automations SET last_bar=?, message=? WHERE id=?",
                (closed.index[-1].timestamp(), message, a["id"]))
 

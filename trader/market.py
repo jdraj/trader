@@ -5,6 +5,7 @@ never mixed with real ones. A real-time feed (Moomoo, for example) is added by w
 Provider and returning it from `provider_for`.
 """
 import logging
+import math
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -19,6 +20,7 @@ from .errors import TraderError
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
 INTERVALS = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400, "1wk": 604800}
+FRACTION, LEAST = 0.0001, 5.0  # Moomoo's smallest part of a US share, and the smallest order for one in US dollars
 COLUMNS = ["open", "high", "low", "close", "volume"]
 
 
@@ -39,8 +41,27 @@ class Instrument:
             return 0.0001
         return 100 if self.symbol.endswith((".KL", ".SI")) else 1
 
+    @property
+    def fractional(self) -> bool:
+        """US shares and funds, which can be bought in parts in simulation. Trader's orders at Moomoo are always for whole ones. Yahoo marks other exchanges with a dot."""
+        return self.kind in ("stock", "etf") and self.currency == "USD" and "." not in self.symbol
+
+    def sizes(self, buying: bool = True) -> tuple[float, float]:
+        """In simulation: the smallest step in quantity, and the least an order for part of a share may be worth. Brokers don't sell parts of a share short."""
+        return (FRACTION, LEAST) if self.fractional and buying else (self.lot, 0.0)
+
     def as_dict(self) -> dict:
-        return {**asdict(self), "lot": self.lot}
+        return {**asdict(self), "lot": self.lot, "fractional": self.fractional}
+
+
+def whole(qty: float) -> bool:
+    return abs(qty - round(qty)) < 1e-9
+
+
+def round_down(amount: float, price: float, lot: float, least: float = 0.0) -> float:
+    """The largest quantity that can be ordered. Below the least value of an order, only whole shares are left."""
+    qty = max(0.0, round(math.floor(amount / lot + 1e-9) * lot, 8))
+    return qty if whole(qty) or qty * price >= least else float(math.floor(qty))
 
 
 class Provider(Protocol):

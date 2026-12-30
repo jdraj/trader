@@ -316,7 +316,7 @@ Open **Portfolio** and enter your savings, when you will need the money and wher
 - Each risk level has a set mix of bonds, shares, gold and coins. Within each kind, holdings that swing less get more. Past returns are shown, but don't decide the amounts.
 - **How much to invest:** if you enter your monthly spending, six months of it stays aside. If you enter the most you could lose in a bad year, Trader suggests an amount
   that should stay within it. A bad year is about one in twenty by the last 5 years' swings, or the worst 12 months since the prices start, whichever is worse. Worse years can come.
-- Quantities are whole shares, and lots of 100 on Bursa Malaysia and in Singapore. Hong Kong lots are assumed, mostly 500 shares, unless Moomoo is connected.
+- Quantities are whole shares here, and lots of 100 on Bursa Malaysia and in Singapore. Hong Kong lots are assumed, mostly 500 shares, unless Moomoo is connected.
 - Nothing is ordered by itself. **Buy** fills in the order form, and **Try it in simulation** buys it all with pretend money.
 - Past returns leave out coins, fees and taxes. The US keeps 30% of dividends paid to people in Malaysia, and may tax the estate of someone from abroad who owned more than
   60,000 US dollars of US shares and funds.
@@ -352,6 +352,10 @@ be reached or the key expires, the last copy keeps working.
 - Ideas are the AI's opinion, drawn from sources that can be wrong or misleading. Give the track record time before you trust it.
 - Backtests are estimates. Orders are assumed to fill in full, dividends are folded into past prices, and stocks that no
   longer trade are missing. A good past result doesn't mean a good future one.
+- Simulation accounts, backtests and simulated step plans buy **parts of US shares**, as the Moomoo app does: from 0.0001 share, for at least US$5. A buy of less
+  than one share costs 0.99% of its value where that is less than the account's fee per order. Short sales, Portfolio's amounts, other markets, and every
+  order Trader sends to Moomoo stay in whole shares, so a backtest with little money can do better or worse than the same strategy on a Moomoo account. The
+  Moomoo app offers parts of some US shares only, and has its own rules for these orders. Check there before you copy a trade.
 - Hong Kong lot sizes differ by company and aren't checked, so round those orders yourself.
 - Python strategies are kept from using files, the internet and other programs, but that isn't a full safeguard. Only run code you
   have read.

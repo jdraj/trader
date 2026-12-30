@@ -107,7 +107,7 @@ def get(suggestion_id: int, account: str | None = None, prefer: str | None = Non
 
 def _plan(s: dict, key: str) -> dict:
     """The size and the figures for one account, at the price right now."""
-    sign, notes, problem, room = 1 if s["side"] == "buy" else -1, [], None, math.inf
+    sign, notes, problem, room, least = 1 if s["side"] == "buy" else -1, [], None, math.inf, 0.0
     moomoo = key.startswith("m")
     info = market.candles(s["symbol"], "1m")[1]
     now = broker.quote(s["symbol"])["price"] if moomoo else _now(s["symbol"])
@@ -134,10 +134,9 @@ def _plan(s: dict, key: str) -> dict:
         elif sign > 0 and s["take_profit"]:
             notes.append("Moomoo can't link a target to a stop loss, so only the stop loss is part of the order.")
     else:
-        a, lot = paper.account(int(key)), info.lot
+        a, (lot, least) = paper.account(int(key)), info.sizes(sign > 0)
         costs, equity = costs_for(s["symbol"], Costs(**a["costs"])), a["equity"]
-        paid = costs.slip(entry, True)
-        most = (a["buying_power"] - costs.per_order) / (paid * (1 + costs.percent / 100) + costs.per_unit)
+        most = costs.affordable(a["buying_power"], costs.slip(entry, True))
         held = next((p["qty"] for p in a["positions"] if p["symbol"] == s["symbol"]), 0)
     holding = abs(held) if held * sign < 0 else 0  # then this order closes it, in part or in full
     if holding:
@@ -150,9 +149,10 @@ def _plan(s: dict, key: str) -> dict:
         wanted = s["qty"] or (equity * s["risk_percent"] / 100 / abs(entry - s["stop_loss"]) if s["stop_loss"] and entry != s["stop_loss"] else 0)
         if room < 0.97 * min(wanted, most):
             notes.append("The quantity is smaller, to stay within your limits for real money.")
-        qty = max(0, round(math.floor(min(wanted, most, room) / lot + 1e-9) * lot, 8))
+        qty = market.round_down(min(wanted, most, room), entry, lot, least)
         if not qty and not problem:
-            notes.insert(0, f"One lot of {lot:g} is more than this account can buy or than {s['risk_percent']:g}% risk allows." if lot >= 1 else "This account has no buying power left.")
+            smallest = f"One lot of {lot:g}" if lot >= 1 else f"The smallest order, {s['currency']} {least:g}," if least else None
+            notes.insert(0, f"{smallest} is more than this account can buy or than {s['risk_percent']:g}% risk allows." if smallest else "This account has no buying power left.")
     if s["type"] == "market" and abs(now / s["seen"] - 1) > MOVED:
         notes.insert(0, f"The price moved from {s['seen']:g} to {now:g} since this was suggested.")
     return {"account": key, "price": now, "entry": entry, "qty": qty or None, "holding": holding, "equity": equity, "problem": problem, "notes": notes}
@@ -174,7 +174,7 @@ def place(suggestion_id: int, account: str, qty: float, seen: float) -> dict:
         if s["type"] == "market" and abs(p["price"] / seen - 1) > MOVED:
             raise TraderError(f"The price moved from {seen:g} to {p['price']:g}. Check the new figures, then confirm again.")
         if p["holding"] and qty > p["holding"]:
-            raise TraderError(f"You hold {p['holding']:g}, so this order can't be larger.")
+            raise TraderError(f"You hold {p['holding']:.10g}, so this order can't be larger.")
         opens = not p["holding"]
         if account.startswith("m"):
             real = next(a["real"] for a in broker.accounts() if a["id"] == account[1:])

@@ -136,9 +136,9 @@ def place(account_id: int, symbol: str, side: str, type_: str, qty: float, price
     if type_ != "market" and price is None:
         raise TraderError(f"A {type_} order needs a price.")
     frame, info = market.candles(symbol, "1m")
-    lots = qty / info.lot
-    if abs(lots - round(lots)) > 1e-6:
-        raise TraderError(f"{symbol} trades in multiples of {info.lot:g}.")
+    lot = info.sizes()[0]
+    if abs(round(qty / lot) * lot - qty) > 1e-9 + qty * 1e-12:
+        raise TraderError(f"{symbol} trades in multiples of {lot:g}.")
     last = live.fresh(symbol) or float(frame["close"].iloc[-1])
     ref = last if type_ == "market" else price
     sign = 1 if side == "buy" else -1
@@ -153,6 +153,12 @@ def place(account_id: int, symbol: str, side: str, type_: str, qty: float, price
         if info.currency != acct["currency"]:
             raise TraderError(f"{symbol} trades in {info.currency}, but this account holds {acct['currency']}. "
                               f"Use or create a {info.currency} simulation account.")
+        if info.fractional and not market.whole(qty):
+            held = (db.row("SELECT qty FROM positions WHERE account_id=? AND symbol=?", (account_id, symbol)) or {"qty": 0.0})["qty"]
+            if problem := _part_short(info, held + sign * qty):
+                raise TraderError(problem)
+            if held * sign >= 0 and qty * ref < market.LEAST - 1e-6:
+                raise TraderError(f"An order for part of a share must be worth at least {info.currency} {market.LEAST:g}. This one is worth {qty * ref:,.2f}.")
         if type_ == "market":
             with db.connect() as c:
                 problem = _cannot_afford(c, acct, symbol, sign * qty, last)
@@ -167,7 +173,7 @@ def place(account_id: int, symbol: str, side: str, type_: str, qty: float, price
         trading = _live_price(symbol, frame)
         if type_ == "market" and trading:
             with db.connect() as c:
-                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), trading, t)
+                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), trading, t, info)
         return db.row("SELECT * FROM orders WHERE id=?", (order_id,))
 
 
@@ -188,7 +194,7 @@ def close_position(account_id: int, symbol: str, source: str = "you") -> dict:
         if db.row("SELECT 1 FROM orders WHERE account_id=? AND symbol=? AND role='close' AND status='open'",
                   (account_id, symbol)):
             raise TraderError(f"A closing order for {symbol} is already waiting for the market to open.")
-        frame, _ = market.candles(symbol, "1m")
+        frame, info = market.candles(symbol, "1m")
         t = db.now()
         with db.connect() as c:
             order_id = c.execute(
@@ -197,7 +203,7 @@ def close_position(account_id: int, symbol: str, source: str = "you") -> dict:
                 (account_id, symbol, "sell" if p["qty"] > 0 else "buy", abs(p["qty"]), source, t, t)).lastrowid
             trading = _live_price(symbol, frame)
             if trading:
-                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), trading, t)
+                _fill(c, dict(c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()), trading, t, info)
     return db.row("SELECT * FROM orders WHERE id=?", (order_id,))
 
 
@@ -255,7 +261,14 @@ def _cannot_afford(c, acct, symbol, change, price) -> str | None:
     return None
 
 
-def _fill(c, order: dict, price: float, t: float) -> None:
+def _part_short(info: market.Instrument, after: float) -> str | None:
+    """As at real brokers, only whole shares can be sold short."""
+    if info.fractional and after < -1e-9 and not market.whole(after):
+        return f"Only whole {info.symbol} shares can be sold short. This order would leave you short {-after:.10g}."
+    return None
+
+
+def _fill(c, order: dict, price: float, t: float, info: market.Instrument) -> None:
     acct = dict(c.execute("SELECT * FROM accounts WHERE id=?", (order["account_id"],)).fetchone())
     costs = costs_for(order["symbol"], Costs.model_validate_json(acct["costs"]))
     buying = order["side"] == "buy"
@@ -269,7 +282,7 @@ def _fill(c, order: dict, price: float, t: float) -> None:
         if qty <= 0:
             c.execute("UPDATE orders SET status='cancelled', reason='No position left to close' WHERE id=?", (order["id"],))
             return
-    elif problem := _cannot_afford(c, acct, order["symbol"], sign * qty, price):
+    elif problem := _part_short(info, held + sign * qty) or _cannot_afford(c, acct, order["symbol"], sign * qty, price):
         c.execute("UPDATE orders SET status='rejected', reason=? WHERE id=?", (problem, order["id"]))
         return
     if order["type"] != "limit":
@@ -325,7 +338,7 @@ PRIORITY = {"close": 0, "stop": 1, "target": 2, "entry": 3}
 
 def process(symbol: str) -> None:
     """Match open orders for one symbol against new one-minute bars, then update last prices."""
-    frame, _ = market.candles(symbol, "1m")
+    frame, info = market.candles(symbol, "1m")
     now = db.now()
     starts = [ts.timestamp() for ts in frame.index]
     bars = list(zip(starts, frame["open"], frame["high"], frame["low"], strict=True))
@@ -341,7 +354,7 @@ def process(symbol: str) -> None:
                     fresh = c.execute("SELECT * FROM orders WHERE id=? AND status='open'", (order["id"],)).fetchone()
                     price = fresh and _trigger(dict(fresh), float(o), float(h), float(l))
                     if price:
-                        _fill(c, dict(fresh), price, start + 60 if start + 60 <= now else now)
+                        _fill(c, dict(fresh), price, start + 60 if start + 60 <= now else now, info)
                 if start + 60 <= now:  # the forming bar is looked at again next time
                     c.execute("UPDATE orders SET checked_until=? WHERE symbol=? AND status='open' AND checked_until<=?",
                               (start + 60, symbol, start))
