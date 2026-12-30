@@ -159,14 +159,22 @@ export interface Journal {
 
 export type RiskLevel = "low" | "medium" | "high";
 export type PortfolioRole = "world" | "country" | "industry" | "bonds" | "gold" | "company" | "coin";
-export interface PortfolioAsk { amount: number; currency: string; years: "short" | "middle" | "long"; spending: number | null; most_loss: number | null; markets: string[]; wishes: string }
+export interface PortfolioAsk { amount: number; currency: string; years: "short" | "middle" | "long"; spending: number | null; most_loss: number | null; markets: string[]; wishes: string; count_owned?: boolean }
 export interface PortfolioPlan {
   amount: number; limited: boolean; invested: number; swing: number; bad_year: number; bad_year_money: number; annual: number; annual_without_coins: number | null; worst_fall: number; worst_year: number;
   too_dear: string[]; line: number[]; holdings: { symbol: string; weight: number; value: number; qty: number }[];
 }
 export interface SuggestedPortfolio {
-  id: number; created: number; ask: PortfolioAsk; plans: Record<RiskLevel, PortfolioPlan>; fits: RiskLevel; free: number; aside: number; times: number[]; world: { annual: number; worst_fall: number; worst_year: number; line: number[] };
+  id: number; created: number; ask: PortfolioAsk; plans: Record<RiskLevel, PortfolioPlan>; fits: RiskLevel; free: number; aside: number; times: number[]; own?: OwnedThen | null; world: { annual: number; worst_fall: number; worst_year: number; line: number[] };
   holdings: { symbol: string; name: string; role: PortfolioRole; reason: string; currency: string; price: number; lot: number; lot_sure: boolean; smallest: number; swing: number }[];
   words: { summary: string; low: string; medium: string; high: string; risks: string[] } | null; model: string | null; simulated?: Partial<Record<RiskLevel, number[]>>;
 }
+export type OwnedKey = "cash" | "gold" | "epf" | "deposits" | "asb" | "shares" | "coins" | "prs" | "property" | "other";
+export type DebtKey = "home_loan" | "loans" | "cards";
+export type IncomeKey = "salary" | "rental" | "dividends" | "business" | "other_income";
+export interface Month { income: number; passive: number; spending: number | null; left: number | null }
+export interface Wealth { owned: Partial<Record<OwnedKey, number>>; gold_in: "grams" | "ringgit"; debts: Partial<Record<DebtKey, number>>; income: Partial<Record<IncomeKey, number>>; spending: number | null }
+export interface WealthPage { entered: Wealth; values: Partial<Record<OwnedKey, number | null>>; total: number; debts: number; net: number; month: Month; gold_gram: { price: number; time: number } | null; epf: { year: number; rate: number } }
+/** What a suggestion took into account, in its own currency. changed: percent of the money by the plain mix, and after. */
+export interface OwnedThen { values: Partial<Record<OwnedKey, number>>; debts: Partial<Record<DebtKey, number>>; month: Month; covered: number; total: number; changed: Record<RiskLevel, Partial<Record<"gold" | "coin" | "bonds", [number, number]>>> }
 export interface PortfolioPage { building: boolean; error: string | null; last_ask: PortfolioAsk | null; saved: { id: number; created: number; amount: number; currency: string }[]; current: SuggestedPortfolio | null }

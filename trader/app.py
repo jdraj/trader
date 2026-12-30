@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, guard, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, plans, portfolio, research, runs, strategies, suggestions, world
+from . import alerts, announcements, automation, backtest, baskets, brain, broker, company, db, filings, guard, ideas, indicators, journal, keys, lessons, live, market, news, notes, odds, options, paper, plans, portfolio, research, runs, strategies, suggestions, wealth, world
 from .ai import chat, coach, planner, review, spend, usage
 from .errors import TraderError
 from .strategy import COST_PRESETS, KIND_COSTS, Costs, default_costs
@@ -776,6 +776,17 @@ def suggested_portfolio(id: int | None = None):
 def suggest_portfolio(b: PortfolioBody):
     planner.start(b.provider, b.ask)
     return {"ok": True}
+
+
+@app.get("/api/wealth")
+def what_is_owned():
+    return wealth.page()
+
+
+@app.put("/api/wealth")
+def save_what_is_owned(w: wealth.Wealth):
+    wealth.save(w)
+    return wealth.page()
 
 
 @app.get("/api/portfolio/{portfolio_id}/since")

@@ -116,6 +116,10 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .level-amount { display: flex; align-items: baseline; gap: 8px; } .level-amount strong { font: 700 24px var(--head); }
 .portfolio-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; } .portfolio-top section { display: grid; gap: 12px; align-content: start; } .dots { list-style: disc; padding-left: 18px; }
 .holding { display: grid; white-space: normal; min-width: 260px; } .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; } .portfolio-foot { padding-top: 10px; }
+.tick { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; min-height: 40px; padding: 3px 0; } .tick-name { display: flex; gap: 9px; align-items: center; } .tick-name input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; } .tick-name label { cursor: pointer; padding: 6px 0; }
+.tick-value { display: flex; gap: 8px; align-items: center; } .tick-value .input { width: 170px; } .ticks { border: 0; padding: 0; margin: 0; min-width: 0; } .ticks legend { font-weight: 600; padding: 0 0 4px; } .ticks .tick + .tick { border-top: 1px solid var(--line); }
+.own, .own-edit { display: grid; gap: 14px; } .tick-groups, .own-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px 40px; align-items: start; } .tick-column { display: grid; gap: 20px; }
+.allocation li .own-name { display: flex; gap: 6px; align-items: center; text-align: left; color: inherit; } .allocation li .down { color: var(--down); } .own-month { display: grid; gap: 8px; } .own-left { border-top: 1px solid var(--line); padding-top: 5px; }
 
 /* Step plans */
 .plan-form .segmented { display: flex; } .plan-form .table-wrap { flex: none; min-height: max-content; } .plan-form .segmented button { padding-inline: 8px; } .plan-steps :is(th, td) { padding: 5px 6px; } .plan-steps :is(th, td):first-child { padding-left: 0; } .plan-steps :is(th, td):last-child { padding-right: 0; }

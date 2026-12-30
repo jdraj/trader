@@ -313,7 +313,7 @@ class CheckMyHistory(Strict):
 
 class GetPortfolio(Strict):
     """See the newest portfolios Trader suggested on the Portfolio page: what to hold at lower, medium and higher risk, how much in each, and why.
-    Use it when the user asks about their suggested portfolio."""
+    Also what the user holds outside Trader, such as gold and EPF, and their monthly income. Use it when they ask about any of these."""
 
 
 class ListMoomooStrategies(Strict):
