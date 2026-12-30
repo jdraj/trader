@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("desktop", {
   info: () => ipcRenderer.invoke("info"),
   startFresh: () => ipcRenderer.invoke("data:fresh"),
   bringOver: () => ipcRenderer.invoke("data:bring"),
+  savePdf: (name) => ipcRenderer.invoke("pdf:save", name),
   updates: {
     status: () => ipcRenderer.invoke("update:status"),
     check: () => ipcRenderer.invoke("update:check"),

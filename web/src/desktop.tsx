@@ -14,6 +14,8 @@ interface Bridge {
   info(): Promise<{ version: string; firstRun: boolean }>;
   startFresh(): Promise<void>;
   bringOver(): Promise<{ error?: string } | null>;
+  /** Prints the page to a file you choose. Resolves with null when cancelled. */
+  savePdf(name: string): Promise<{ file?: string; error?: string } | null>;
   updates: { status(): Promise<UpdateStatus>; check(): Promise<UpdateStatus>; download(): Promise<UpdateStatus>; install(): Promise<void>; onChange(fn: (s: UpdateStatus) => void): () => void };
   background: { status(): Promise<BackgroundStatus>; set(change: Partial<BackgroundStatus>): Promise<BackgroundStatus> };
   onNotice(fn: (e: { kind: string; symbol: string | null; ticket_id: number | null }) => void): () => void;
