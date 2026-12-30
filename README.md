@@ -132,6 +132,11 @@ Open **Ideas and news, Highlights** and click **Review now**, or choose how ofte
 - The daily limit starts at 0.50 US dollars. Trader works out the cost from the tokens used, and stops before a request that could go over. If a model declines
   a request and another one takes over, that one can go slightly over. Set a limit with your AI provider too if you want a guarantee.
 
+## Save notes as a PDF
+
+Open **Ideas and news, Notes** and click **Save as PDF**. Choose all notes, one kind, or tick single investments. Earlier notes are left out unless you switch them on.
+The Windows app asks where to save the file and opens it, so you can print it from there. In a browser, the print window opens instead.
+
 ## Use ChatGPT
 
 Create a key on [OpenAI's platform](https://platform.openai.com/api-keys) and paste it under **Settings, AI assistant**. A ChatGPT subscription doesn't

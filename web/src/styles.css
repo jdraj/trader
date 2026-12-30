@@ -194,6 +194,20 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .notes > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 14px 16px; } .notes > li + li { border-top: 1px solid var(--line); } .notes p { max-width: 82ch; } .note-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; } .notes h3 { font-size: 16px; } .sources-line { display: grid; gap: 3px; font-size: 13px; } .sources-line small { color: var(--muted); } .note-history { display: grid; gap: 14px; } .note-history li { display: grid; gap: 5px; }
 .saved { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); } .save-reply { justify-self: start; margin-left: -10px; }
 
+.pick-notes { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; } .pick-notes li + li { border-top: 1px solid var(--line); } .pick-notes label { display: flex; align-items: center; gap: 10px; padding: 7px 12px; cursor: pointer; } .pick-notes label:hover { background: var(--raised); } .pick-notes label > span:not(.verdict) { flex: 1; min-width: 0; } .pick-notes small { color: var(--muted); } .pick-notes input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+/* Paper: only there while something is saved as a PDF. Always dark on white, whatever the theme. */
+.paper { display: none; }
+@media print {
+  @page { size: A4; margin: 16mm 16mm 18mm; background: #fff; @bottom-right { content: counter(page) " / " counter(pages); font: 9pt system-ui, "Segoe UI", sans-serif; color: #59606c; } }
+  html:has(body > .paper), body:has(> .paper) { height: auto; overflow: visible; background: #fff; color-scheme: light; } body:has(> .paper) > :not(.paper) { display: none !important; }
+  .paper { display: block; color: #14171d; font-size: 10.5pt; --ink: #14171d; --muted: #59606c; --up-ink: #066a4f; --down-ink: #b3202f; --line-strong: #a7adb8; --raised: #eff1f4; }
+  .paper h1 { font-size: 20pt; } .paper h2 { font-size: 13pt; } .paper h2 small { font-size: 10pt; font-weight: 500; color: var(--muted); } .paper h3 { font-size: 10pt; margin-bottom: 6pt; } .paper a { color: #1f5ca8; } .paper p { orphans: 3; widows: 3; overflow-wrap: anywhere; }
+  .paper > header p, .paper > footer, .paper-facts, .paper small { color: var(--muted); } .paper > header { padding-bottom: 10pt; } .paper > footer { border-top: 1px solid var(--line-strong); padding-top: 8pt; font-size: 9pt; }
+  .paper section { border-top: 1px solid var(--line-strong); padding: 11pt 0; } .paper-head { display: flex; justify-content: space-between; align-items: center; gap: 12pt; } .paper-head, .paper-facts, .paper h3 { break-after: avoid; } .paper-facts { font-size: 9pt; margin: 2pt 0 5pt; }
+  .paper .verdict { font-size: 9pt; } .paper .verdict.good { background: #0b7a5c; color: #fff; } .paper-sources { margin-top: 5pt; font-size: 9pt; } .paper-sources li { break-inside: avoid; overflow-wrap: anywhere; } .paper-older { margin: 9pt 0 0 2pt; padding-left: 10pt; border-left: 2px solid var(--line-strong); } .paper-older > div + div { margin-top: 9pt; }
+}
+
 /* Moomoo */
 .approval-band { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 7px 14px; background: var(--accent-wash); color: var(--accent-ink); font-weight: 600; border-bottom: 1px solid var(--accent); }
 main:has(> .approval-band) { display: flex; flex-direction: column; } main:has(> .approval-band) > :last-child { flex: 1; min-height: 0; height: auto; } main:has(> .approval-band) > .page { width: 100%; flex: none; }

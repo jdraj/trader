@@ -126,6 +126,29 @@ async function main() {
   await stop.waitFor({ state: "detached" });
   console.log("ok  the stop button is for real money only");
 
+  // Notes become a PDF. The notes are made up, because real ones need an AI key.
+  const note = (id, view) => ({ key: `N${id}`, symbol: `N${id}`, name: `Company ${id}`, view, since: 1.79e9, last: 11, change: 10, currency: "USD", notes: [{ id, view, reason: "Orders rose. ".repeat(60), created: 1.79e9, evidence: [{ title: "A story", url: "https://example.com/" }] }] });
+  await page.route("**/api/notes", (r) => r.fulfill({ json: { items: Array.from({ length: 30 }, (_, i) => note(i, i ? "watch" : "good")), averages: { good: 10, avoid: null, watch: 10 } } }));
+  await page.getByRole("navigation").first().getByRole("button", { name: "Ideas and news" }).click();
+  await page.getByRole("tab", { name: "Notes", exact: true }).click();
+  await app.evaluate(({ shell }) => { shell.openPath = async (file) => { globalThis.opened = file; return ""; }; });
+  const pages = async (name, choose) => {
+    const filePath = path.join(home, name);
+    await answer(app, "showSaveDialog", { canceled: false, filePath });
+    await page.getByRole("button", { name: "Save as PDF" }).click();
+    await choose(page.getByRole("dialog"));
+    await page.getByRole("dialog").getByRole("button", { name: /^Save \d/ }).click();
+    await page.getByText(`Saved as ${name}`).waitFor();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(await app.evaluate(() => globalThis.opened), filePath);
+    const pdf = fs.readFileSync(filePath, "latin1");
+    assert.ok(pdf.startsWith("%PDF-"));
+    return pdf.match(/\/Type\s*\/Page\b/g).length;
+  };
+  assert.ok(await pages("all.pdf", () => shot(page, "notes-pdf")) > 3, "long notes run over several pages");
+  assert.equal(await pages("one.pdf", async (d) => { await d.getByRole("button", { name: "None" }).click(); await d.getByLabel(/^Company 7 /).check(); }), 1);
+  console.log("ok  notes are saved as a PDF");
+
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByText(/^Trader \d+\.\d+\.\d+$/).waitFor();
   if (process.platform === "win32") await page.getByRole("button", { name: "Download and install OpenD" }).waitFor();

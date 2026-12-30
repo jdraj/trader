@@ -186,6 +186,20 @@ const handlers = {
     setImmediate(() => win.loadURL(address)); // after this answer reaches the page
     return {};
   },
+  /** Saves what the page shows for printing, then opens it. Resolves with null when cancelled. */
+  "pdf:save": async (name) => {
+    const suggested = `${String(name).replace(/[^\w .-]/g, "").slice(0, 80) || "Trader"}.pdf`;
+    const picked = await dialog.showSaveDialog(win, { title: "Save as PDF", defaultPath: path.join(app.getPath("documents"), suggested), filters: [{ name: "PDF", extensions: ["pdf"] }] });
+    if (picked.canceled || !picked.filePath) return null;
+    try {
+      fs.writeFileSync(picked.filePath, await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true }));
+    } catch (e) {
+      if (["EBUSY", "EPERM", "EACCES"].includes(e.code)) return { error: "Windows didn't let Trader write that file. If it's open in another program, close it there, or choose another name or folder." };
+      return { error: `The PDF couldn't be saved: ${e.message}` };
+    }
+    shell.openPath(picked.filePath).then((problem) => { if (problem) console.error(problem); });
+    return { file: path.basename(picked.filePath) };
+  },
   "update:status": () => updates.status,
   "update:check": () => updates.check(),
   "update:download": () => updates.download(),

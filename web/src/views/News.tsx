@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { api, usePolled } from "../api";
 import { compact, money, percent, price, qty, signedPercent, tone, when } from "../format";
 import { Assistant, ask, useAssistantBusy } from "../panels/Assistant";
+import { NotesPdf, VIEW, ViewChip } from "../panels/NotesPdf";
 import { attempt, useApp } from "../store";
 import type { FilingsSetup, Fund, FundMove, Highlight, Idea, IdeaList, Insiders, NoteGroup, NoteList, NoteView, Odds, Review, Source, Story } from "../types";
 import { Button, Confirm, Field, Icon, Info, Modal, Note, NumberInput, Segmented, Select, Switch, Table, Tabs, TextInput } from "../ui";
@@ -113,8 +114,6 @@ function Ideas() {
 
 // ---- Notes ----
 
-const VIEW: Record<NoteView, [string, string, string]> = { good: ["Looks good", "Good to consider", "check"], avoid: ["Better avoided", "Better avoided", "close"], watch: ["Watch", "Worth watching", "history"] };
-const ViewChip = ({ view }: { view: NoteView }) => <span className={`verdict ${view}`}><Icon name={VIEW[view][2]} size={13} />{VIEW[view][0]}</span>;
 function NoteRow({ g, reload }: { g: NoteGroup; reload: () => void }) {
   const [n, ...older] = g.notes;
   const remove = (id: number) => attempt(async () => { await api(`notes/${id}`, "DELETE"); reload(); }, "Note deleted");
@@ -126,7 +125,7 @@ function NoteRow({ g, reload }: { g: NoteGroup; reload: () => void }) {
     {!!older.length && <details className="fold"><summary>Earlier notes<span>{older.length}</span></summary><ol className="note-history">{older.map((o) => <li key={o.id}><div className="note-head"><ViewChip view={o.view} /><small className="muted">{when(o.created)}</small><span className="grow" /><Button small kind="ghost" icon="trash" aria-label={`Delete note from ${when(o.created)}`} onClick={() => remove(o.id)} /></div><p>{o.reason}</p><Evidence of={o} /></li>)}</ol></details>}</li>;
 }
 function Notes() {
-  const s = useApp(), [view, setView] = useState<NoteView | "all">("all");
+  const s = useApp(), [view, setView] = useState<NoteView | "all">("all"), [saving, setSaving] = useState(false);
   const { data, error, reload } = usePolled<NoteList>(() => api("notes"), `notes|${s.notesTurn}`, 60000);
   const [held, setHeld] = useState<NoteList>();
   if (data && data !== held) setHeld(data);
@@ -135,8 +134,9 @@ function Notes() {
     <p className="muted">What the news means for each investment. The news review adds these, and so does the assistant.</p>
     {error && !list && <Note kind="bad">{error}</Note>}
     {!!list?.items.length && <><div className="stats">{(["good", "avoid", "watch"] as const).map((v) => <div className="stat" key={v}><span>{VIEW[v][1]}</span><b>{count(v)}</b><small>{list.averages[v] === null ? "No prices yet" : <>Average move since: <span className={tone(Number(list.averages[v]?.toFixed(1)))}>{signedPercent(list.averages[v], 1)}</span></>}</small></div>)}</div>
-      <div className="row wrap"><Segmented small label="Show notes" value={view} onChange={setView} options={[["all", "All"], ["good", "Good"], ["avoid", "Avoid"], ["watch", "Watch"]]} /></div>
+      <div className="row wrap"><Segmented small label="Show notes" value={view} onChange={setView} options={[["all", "All"], ["good", "Good"], ["avoid", "Avoid"], ["watch", "Watch"]]} /><span className="grow" /><Button small icon="download" onClick={() => setSaving(true)}>Save as PDF</Button></div>
       <ul className="panel notes">{list.items.filter((i) => view === "all" || i.view === view).map((g) => <NoteRow key={g.key} g={g} reload={reload} />)}</ul></>}
+    {saving && list && <NotesPdf items={list.items} start={view} onClose={() => setSaving(false)} />}
     {list && !list.items.length && <div className="empty tall"><Icon name="news" size={28} /><h3>No notes yet</h3><p>Review the news under Highlights to start. Each note links to its stories, and shows how the price moved afterwards so you can judge whether it was right.</p></div>}
   </>;
 }
