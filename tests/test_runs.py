@@ -300,6 +300,18 @@ def test_what_cannot_run(w):
         start()
 
 
+def test_no_real_money_on_malaysian_shares(w, monkeypatch):
+    with pytest.raises(TraderError, match="Moomoo app"):
+        runs.start(strategies.save("Test", strategies.parse(SPEC), "you")["id"], REAL, "1155.KL", "1d", 1000)
+    start(REAL)
+    db.run("UPDATE runs SET symbol='1155.KL'")  # as started by an older version
+    w.look()
+    assert not run()["active"] and "Moomoo app" in run()["message"] and titles() == ["Stopped Breakout on 1155.KL"]
+    start()
+    db.run("UPDATE runs SET symbol='1155.KL' WHERE env='paper'")
+    assert broker.by_hand("1155.KL", False) is None and db.row("SELECT active FROM runs WHERE env='paper'")["active"]
+
+
 def test_too_little_money_for_one_share(w):
     start(budget=50)
     assert w.next_day(110) is None and "isn't enough" in run()["message"]

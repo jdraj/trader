@@ -222,8 +222,9 @@ OpenD and enter your trading password there. This app never asks for that passwo
 What to expect:
 
 - **This has only been tested against a stand-in for OpenD, not a real Moomoo account.** Check the first few orders in the Moomoo app.
-- Moomoo's Paper Trading accounts cover US and Hong Kong shares, take market and limit orders, and don't take stop orders. Bursa Malaysia
-  shares can only be traded with real money.
+- Moomoo's Paper Trading accounts cover US and Hong Kong shares, take market and limit orders, and don't take stop orders.
+- **Moomoo doesn't take real orders for Malaysian shares from other programs**, so Trader blocks them, sales and strategies too, and points you
+  to the Moomoo app. Simulation and prices for Malaysian shares work as usual.
 - Orders are for shares and funds, market or limit, and good for the day.
 - A stop loss goes in as its own order at Moomoo after the whole buy fills. This app must be open at that moment. If it can't be
   placed, the Accounts page says so.

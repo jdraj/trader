@@ -49,6 +49,8 @@ def start(strategy_id: int, account_id: str, symbol: str, interval: str, budget:
     env, currency = "real" if a["real"] else "paper", broker.MARKETS[place]
     if place not in a["markets"]:
         raise TraderError(f"{a['label']} can't trade {symbol}." + ("" if a["real"] else " Moomoo's Paper Trading accounts cover US and Hong Kong shares."))
+    if why := broker.by_hand(symbol, a["real"]):
+        raise TraderError(why)
     if limit_hit(env):
         raise TraderError("Today's loss limit was reached. Strategies can start again tomorrow, or after you raise the limit in Settings.")
     if a["real"]:
@@ -418,6 +420,10 @@ def _sold_elsewhere(r: dict, a: dict) -> None:
 def tick() -> None:
     if not broker.config()["on"]:
         return
+    for r in db.rows("SELECT * FROM runs WHERE active=1 AND env='real'"):  # started before Trader knew that Moomoo doesn't take these
+        if why := broker.by_hand(r["symbol"], True):
+            stop(r["id"], message=f"Stopped. {why}")
+            alerts.tell(f"Stopped {r['name']} on {r['symbol']}", f"{why} {r['label']}.", "order", r["symbol"])
     due = db.rows("SELECT * FROM runs WHERE active=1 OR id IN (SELECT run_id FROM fills GROUP BY run_id HAVING SUM(CASE side WHEN 'buy' THEN qty ELSE -qty END)>0)")
     if not due:
         return
