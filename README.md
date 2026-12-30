@@ -316,6 +316,14 @@ desktop app. Using both is fine, because Trader recognises orders it already has
 
 Open **Portfolio** and enter your savings, when you will need the money and where you want to invest. You get three portfolios with the amount and quantity of each holding.
 
+- **What you own and earn:** tick what applies to you, such as Maybank gold, EPF, fixed deposits, ASB, property, loans, salary or rent, and a box for the amount appears.
+  Trader shows everything together, what is left each month and how much of your spending passive income covers. You type the figures in, and they stay on your computer
+  unless you ask your AI about them or let them count in a suggestion.
+- **Gold in grams** follows the world price in ringgit. Maybank's own price isn't available to Trader, and a bank pays a few percent less when you sell.
+- **In a suggestion**, gold and coins you have mean buying less of both. At medium risk, fixed deposits and ASB replace up to half of the bonds, and so does EPF if you need the
+  money after 7 years. Fixed deposits and ASB also count towards the six months of spending. Property, shares elsewhere and private retirement schemes don't replace anything
+  that is suggested, but your AI knows about them when it chooses. Untick the box in the form to leave all of this out.
+
 - The assistant chooses the holdings and explains them. Trader calculates every amount from real prices, in your own currency. Without an AI key, it uses a
   short list of broad funds, bonds and gold.
 - Each risk level has a set mix of bonds, shares, gold and coins. Within each kind, holdings that swing less get more. Past returns are shown, but don't decide the amounts.

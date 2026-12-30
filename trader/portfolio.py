@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from pydantic import Field
 
-from . import broker, db, market, paper
+from . import broker, db, market, paper, wealth
 from .errors import TraderError
 from .strategy import Strict
 
@@ -49,6 +49,7 @@ class Ask(Strict):
     most_loss: float | None = Field(None, gt=0, le=1e9, allow_inf_nan=False)
     markets: list[Literal[MARKETS]] = Field(min_length=1, max_length=5)
     wishes: str = Field("", max_length=500)
+    count_owned: bool = True  # whether gold, EPF, income and the rest of trader/wealth.py play a part
 
 
 class Pick(Strict):
@@ -154,7 +155,7 @@ def _share_out(picks: list[dict], level: dict) -> dict[str, float]:
     by = {r: ps for r, ps in by.items() if ps}
     # Money meant for bonds is never moved to something wilder. The rest is spread over the other roles that are filled.
     growth = [r for r in by if r != "bonds"]
-    planned = sum(v for r, v in mix.items() if r != "bonds")
+    planned = level.get("planned", sum(v for r, v in mix.items() if r != "bonds"))
     want = {r: mix[r] * (planned / sum(mix[x] for x in growth) if r != "bonds" else 1) for r in by}
     out: dict[str, float] = {}
     spare = 0.0
@@ -177,6 +178,12 @@ def _share_out(picks: list[dict], level: dict) -> dict[str, float]:
             more = min(spare, each[r] - out.get(p["symbol"], each[r]))
             out[p["symbol"]] = out.get(p["symbol"], 0) + more
             spare -= more
+    room = level.get("bonds_back", 0)  # bonds that steady savings stood in for come back, rather than leave the money idle
+    for p in sorted((p for p in picks if p["role"] == "bonds"), key=lambda p: p["swing"]):
+        more = max(0, min(spare, room, each.get("bonds", 0) - out.get(p["symbol"], 0)))
+        if out.get(p["symbol"], 0) + more >= SMALLEST:
+            out[p["symbol"]] = out.get(p["symbol"], 0) + more
+            spare, room = spare - more, room - more
     return {s: w for s, w in out.items() if w > 0}
 
 
@@ -245,7 +252,51 @@ def _buy(weights: dict[str, float], picks: dict[str, dict], amount: float) -> di
     return {s: round(n * picks[s]["lot"], 8) for s, n in lots.items()}
 
 
-def _plan(level: str, found: list[dict], table: pd.DataFrame, cov: pd.DataFrame, ask: Ask, free: float) -> dict:
+def standing(ask: Ask) -> dict | None:
+    """What the user holds elsewhere, in the currency of the question. None if there is nothing or it shouldn't count."""
+    if not ask.count_owned:
+        return None
+    rate = _to(ask.currency, "MYR")
+    return wealth.standing(1 if rate is None else float(rate.iloc[-1]), ask.years, ask.spending)
+
+
+def _aside(ask: Ask, own: dict | None) -> tuple[float, float]:
+    """Six months of spending: how much of it stays in the savings, and how much fixed deposits and the like already cover."""
+    need = MONTHS_ASIDE * (ask.spending or 0)
+    covered = min(need, own["ready"]) if own else 0
+    return need - covered, covered
+
+
+def _levels(free: float, own: dict | None, covered: float) -> tuple[dict, dict]:
+    """The mix of each level for the new money, given what the user has already, and what changed.
+
+    Gold and coins they have make room for less of both. Steady savings stand in for up to half of the bonds, except at the lower risk, where
+    the new money itself should stay calm. Nothing ever gets more than the plain mix gives it, apart from sharing out what was freed.
+    """
+    if not own:
+        return LEVELS, {k: {} for k in LEVELS}
+    steady = own["ready"] - covered + own["steady_later"]
+    everything = free + steady + own["gold"] + own["coin"] + own["shares"]
+    out, changed = {}, {}
+    for k, level in LEVELS.items():
+        has = {"gold": own["gold"], "coin": own["coin"], "bonds": steady if k != "low" else 0}
+        mix, changed[k] = dict(level["mix"]), {}
+        for r, held in has.items():
+            if held <= 0 or r not in mix:
+                continue
+            want = min(mix[r], max(0.0, (mix[r] * everything / 100 - held) / free * 100))
+            want = max(want, mix[r] / 2) if r == "bonds" else want if want >= min(SMALLEST, mix[r]) else 0.0
+            if want < mix[r] - 0.05:
+                changed[k][r] = [mix[r], round(want, 1)]
+                mix[r] = want
+        freed = level["mix"].get("bonds", 0) - mix.get("bonds", 0)
+        planned = sum(v for r, v in level["mix"].items() if r != "bonds") + freed
+        each = {**level["each"], "world": max(level["each"]["world"], min(LEVELS["high"]["each"]["world"], level["each"]["world"] + freed))}  # a world fund can take the place of bonds
+        out[k] = {**level, "mix": {r: v for r, v in mix.items() if v > 0}, "each": each, "planned": planned, "bonds_back": freed}
+    return out, changed
+
+
+def _plan(level: dict, found: list[dict], table: pd.DataFrame, cov: pd.DataFrame, ask: Ask, free: float) -> dict:
     amount = free
     for _ in range(150):  # whole lots shift the weights a little, so the largest amount within a loss limit is found by trying
         p = _fill(level, found, table, cov, amount)
@@ -255,10 +306,10 @@ def _plan(level: str, found: list[dict], table: pd.DataFrame, cov: pd.DataFrame,
     return {**p, "limited": amount < free}
 
 
-def _fill(level: str, found: list[dict], table: pd.DataFrame, cov: pd.DataFrame, amount: float) -> dict:
+def _fill(level: dict, found: list[dict], table: pd.DataFrame, cov: pd.DataFrame, amount: float) -> dict:
     roles, dropped, left = {p["symbol"]: p["role"] for p in found}, [], list(found)
     while True:
-        weights = _calm(_share_out(left, LEVELS[level]), roles, cov, LEVELS[level]["swing"])
+        weights = _calm(_share_out(left, level), roles, cov, level["swing"])
         weights = {s: w for s, w in weights.items() if w >= 0.5}
         by = {p["symbol"]: p for p in left}
         bought = _buy(weights, by, amount)
@@ -279,12 +330,13 @@ def _fill(level: str, found: list[dict], table: pd.DataFrame, cov: pd.DataFrame,
             "holdings": sorted(({"symbol": s, "weight": held[s], "value": held[s] * amount / 100, "qty": q} for s, q in bought.items()), key=lambda h: -h["weight"])}
 
 
-def build(ask: Ask, picks: list[Pick]) -> dict:
-    """The three portfolios from the chosen candidates."""
+def build(ask: Ask, picks: list[Pick], own: dict | None = None) -> dict:
+    """The three portfolios from the chosen candidates. own comes from standing()."""
     symbols = [market.clean_symbol(p.symbol) for p in picks]
     if len(set(symbols)) != len(symbols):
         raise TraderError("Name each symbol once.")
-    free = ask.amount - MONTHS_ASIDE * (ask.spending or 0)
+    aside, covered = _aside(ask, own)
+    free = ask.amount - aside
     if free <= 0:
         raise TraderError(f"Your savings cover less than {MONTHS_ASIDE} months of spending. Keep them where you can reach them, and invest once you have more than that.")
     found, wrong = measure_all([*symbols, WORLD], ask.currency)
@@ -306,17 +358,19 @@ def build(ask: Ask, picks: list[Pick]) -> dict:
     if len(table) < 52 * LEAST_YEARS:
         raise TraderError(f"These have less than {LEAST_YEARS} years of prices in common.")
     cov = _cov(table[symbols])
-    plans = {k: _plan(k, chosen, table, cov, ask, free) for k in LEVELS}
+    levels, changed = _levels(free, own, covered)
+    plans = {k: _plan(levels[k], chosen, table, cov, ask, free) for k in LEVELS}
     if not any(p["holdings"] for p in plans.values()):
         raise TraderError("That amount is too small to buy any of these. Enter a larger amount, or allow a larger loss.")
     start = table.index[0] - pd.Timedelta(days=7)
-    return {"plans": plans, "holdings": [{k: v for k, v in p.items() if k != "moves"} for p in chosen], "fits": FITS[ask.years], "free": free, "aside": ask.amount - free,
+    return {"plans": plans, "holdings": [{k: v for k, v in p.items() if k != "moves"} for p in chosen], "fits": FITS[ask.years], "free": free, "aside": aside,
+            "own": own and {"values": own["values"], "debts": own["debts"], "month": own["month"], "covered": covered, "changed": changed, "total": ask.amount + sum(own["values"].values())},
             "times": [int(t.timestamp()) for t in [start, *table.index]], "world": {**_past(table[WORLD]), "line": [round(float(v), 2) for v in np.concatenate([[100.0], 100 * (1 + table[WORLD]).cumprod()])]}}
 
 
-def from_funds(ask: Ask) -> dict:
+def from_funds(ask: Ask, own: dict | None = None) -> dict:
     """Without an AI: a few broad funds in the markets the user chose."""
-    return build(ask, [Pick(symbol=s, role=r, reason=why) for m in MARKETS if m in ask.markets for s, r, why in CORE[m]])
+    return build(ask, [Pick(symbol=s, role=r, reason=why) for m in MARKETS if m in ask.markets for s, r, why in CORE[m]], own)
 
 
 # ---- Saved ----
@@ -400,12 +454,14 @@ def simulate(portfolio_id: int, level: str) -> dict:
 
 
 def brief() -> dict:
-    """The newest suggestion for the assistant's chat."""
-    p = get()
+    """The newest suggestion for the assistant's chat, and what the user holds outside Trader."""
+    p, own = get(), wealth.brief()
+    if not p and own:
+        return {"portfolios": None, "held_outside_trader": own, "note": "There is no suggested portfolio yet. The user can make one on the Portfolio page."}
     if not p:
         raise TraderError("There is no suggested portfolio yet. The user can make one on the Portfolio page.")
     about = {h["symbol"]: h for h in p["holdings"]}
-    return {"made": pd.Timestamp(p["created"], unit="s").strftime("%Y-%m-%d"), "asked": p["ask"], "fits_their_time": p["fits"], "explained": p["words"],
+    return {"made": pd.Timestamp(p["created"], unit="s").strftime("%Y-%m-%d"), "asked": p["ask"], "fits_their_time": p["fits"], "explained": p["words"], "held_outside_trader": own,
             "portfolios": {k: {**{n: round(plan[n], 1) for n in ("amount", "bad_year", "annual", "worst_fall", "swing")}, "cash_percent": round(100 - sum(h["weight"] for h in plan["holdings"]), 1),
                                "holdings": [{"symbol": h["symbol"], "name": about[h["symbol"]]["name"], "percent": round(h["weight"], 1), "qty": h["qty"]} for h in plan["holdings"]]} for k, plan in p["plans"].items()},
             "meaning": "bad_year is the loss in percent to be ready for in a year. annual, worst_fall and swing are from past prices, in the user's currency"}

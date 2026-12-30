@@ -4,8 +4,9 @@ import { palette } from "../charts/theme";
 import { TimeChart } from "../charts/viz";
 import { money, percent, price, qty, signedPercent, tone, when } from "../format";
 import { attempt, useApp } from "../store";
-import type { PortfolioAsk, PortfolioPage, PortfolioRole, RiskLevel, SuggestedPortfolio } from "../types";
+import type { PortfolioAsk, PortfolioPage, PortfolioRole, RiskLevel, SuggestedPortfolio, WealthPage } from "../types";
 import { Button, Confirm, Field, Info, Note, NumberInput, Segmented, Select, Table } from "../ui";
+import { hasMore, Owned, Tick } from "./Wealth";
 
 const LEVELS: [RiskLevel, string][] = [["low", "Lower risk"], ["medium", "Medium risk"], ["high", "Higher risk"]];
 const MARKETS = ["US", "Bursa Malaysia", "Hong Kong", "Singapore", "Crypto"];
@@ -13,12 +14,13 @@ const ROLES: Record<PortfolioRole | "cash", [string, string]> = { // name, colou
   bonds: ["Bonds", "var(--series-1)"], world: ["World shares", "var(--series-3)"], country: ["Shares of one country", "color-mix(in oklab, var(--series-3) 55%, var(--panel))"], company: ["Single companies", "var(--series-2)"],
   industry: ["One industry", "color-mix(in oklab, var(--series-2) 55%, var(--panel))"], gold: ["Gold", "var(--series-4)"], coin: ["Coins", "var(--series-5)"], cash: ["Cash", "var(--neutral)"] };
 const YEARS: Record<PortfolioAsk["years"], string> = { short: "Within 3 years", middle: "In 3 to 7 years", long: "After 7 years" };
-const NEW: PortfolioAsk = { amount: 10000, currency: "MYR", years: "middle", spending: null, most_loss: null, markets: ["US", "Bursa Malaysia"], wishes: "" };
+const NEW: PortfolioAsk = { amount: 10000, currency: "MYR", years: "middle", spending: null, most_loss: null, markets: ["US", "Bursa Malaysia"], wishes: "", count_owned: true };
 const whole = (v: number, c: string) => money(v, c === "MYR" ? "RM" : c, 0);
 
-function Questions({ start, building, onCancel, onStarted }: { start: PortfolioAsk | null; building: boolean; onCancel?: () => void; onStarted: () => void }) {
+function Questions({ start, own, building, onCancel, onStarted }: { start: PortfolioAsk | null; own?: WealthPage; building: boolean; onCancel?: () => void; onStarted: () => void }) {
   const s = useApp(), ai = s.ai.find((a) => a.stored_in), [a, setA] = useState(start ?? NEW), [amount, setAmount] = useState<number | null>(start?.amount ?? null), [busy, setBusy] = useState(false);
-  const up = (p: Partial<PortfolioAsk>) => setA({ ...a, ...p });
+  const up = (p: Partial<PortfolioAsk>) => setA((was) => ({ ...was, ...p })), cash = own?.entered.owned.cash, spending = own?.entered.spending;
+  useEffect(() => { if (a.currency !== "MYR") return; if (cash) setAmount(cash); if (spending) up({ spending }); }, [cash, spending]); // what was just entered above need not be typed twice
   const send = async (provider: string | null) => { setBusy(true); const ok = await attempt(() => api("portfolio", "POST", { provider, ask: { ...a, amount, most_loss: a.most_loss || null } })); setBusy(false); if (ok) onStarted(); };
   const ready = !!amount && amount > 0 && a.markets.length > 0 && !building, toggle = (m: string) => up({ markets: a.markets.includes(m) ? a.markets.filter((x) => x !== m) : MARKETS.filter((x) => x === m || a.markets.includes(x)) });
   return <form className="panel pad portfolio-form" onSubmit={(e) => { e.preventDefault(); if (ready) send(ai?.id ?? null); }}>
@@ -29,13 +31,23 @@ function Questions({ start, building, onCancel, onStarted }: { start: PortfolioA
       <Field label="When will you need the money?"><Segmented label="When will you need the money?" value={a.years} onChange={(years) => up({ years })} options={Object.entries(YEARS) as [PortfolioAsk["years"], string][]} /></Field>
     </div>
     <Field label="Where to invest"><div className="baskets" role="group" aria-label="Where to invest">{MARKETS.map((m) => <button key={m} type="button" className="chip" aria-pressed={a.markets.includes(m)} onClick={() => toggle(m)}>{m}</button>)}</div></Field>
+    {own && hasMore(own.entered) && <Tick on={a.count_owned !== false} onChange={(count_owned) => up({ count_owned })} label="Take what you own and earn into account" info="Gold and coins you have mean less of both here. In the medium-risk version, fixed deposits and ASB replace up to half of the bonds, and so does EPF if you need the money after 7 years. Fixed deposits and ASB also count as your six months of spending." />}
     <Field label="Anything else the assistant should know?"><textarea aria-label="Anything else the assistant should know?" value={a.wishes} maxLength={500} onChange={(e) => up({ wishes: e.target.value })} placeholder="Shariah-compliant only, or I like technology, or I already own Maybank" /></Field>
     <div className="row wrap">
       {ai ? <Button type="submit" kind="primary" icon="spark" busy={busy || building} disabled={!ready}>Suggest portfolios</Button> : <Button type="submit" kind="primary" busy={busy || building} disabled={!ready}>Build from broad funds</Button>}
       {ai ? <Button disabled={!ready} onClick={() => send(null)}>Use broad funds only</Button> : <Button onClick={() => s.set({ view: "settings" })}>Add an AI key</Button>}
       {onCancel && <Button kind="ghost" onClick={onCancel}>Cancel</Button>}
-      <span className="muted small">{ai ? "The assistant chooses what to hold, and Trader calculates how much. Your answers go to your AI provider, and it counts towards your daily limit for AI reviews. Broad funds only is free." : "Without an AI key, Trader uses a short list of broad funds, bonds and gold, and can't follow your own wishes."}</span></div>
+      <span className="muted small">{ai ? `The assistant chooses what to hold, and Trader calculates how much. Your answers${own && hasMore(own.entered) && a.count_owned !== false ? ", with what you own and earn," : ""} go to your AI provider, and it counts towards your daily limit for AI reviews. Broad funds only is free.` : "Without an AI key, Trader uses a short list of broad funds, bonds and gold, and can't follow your own wishes."}</span></div>
   </form>;
+}
+
+/** How the holdings outside Trader changed this portfolio. */
+function OwnEffect({ p, level }: { p: SuggestedPortfolio; level: RiskLevel }) {
+  const own = p.own!, c = p.ask.currency, changed = own.changed[level], left = own.month.left, less = (r: "gold" | "coin" | "bonds", what: string, why: string) => { const x = changed[r], now = (100 * p.plans[level].holdings.reduce((a, h) => a + (p.holdings.find((y) => y.symbol === h.symbol)!.role === r ? h.value : 0), 0)) / p.plans[level].amount; return x && now < x[0] - 0.5 && `${now ? "Less" : "No"} ${what}, because ${why}.`; };
+  const lines = [less("gold", "gold to buy", "you already have some"), less("coin", "coins to buy", "you already have some"), less("bonds", "money in bonds", "EPF, fixed deposits or ASB do that job"),
+    own.covered > 0 && `${whole(own.covered, c)} of your six months of spending is covered by your fixed deposits and ASB.`,
+    left !== null && (left > 0 ? `About ${whole(left, c)} is left each month. If you invest it, add it to whichever holding is furthest below its share.` : `You spend about ${whole(-left, c)} more than you earn each month, so keep more of this within reach.`)].filter(Boolean) as string[];
+  return lines.length ? <div><h4>With what you own and earn</h4><ul className="dots">{lines.map((x) => <li key={x}>{x}</li>)}</ul></div> : null;
 }
 
 function Result({ p, reload }: { p: SuggestedPortfolio; reload: () => void }) {
@@ -63,7 +75,7 @@ function Result({ p, reload }: { p: SuggestedPortfolio; reload: () => void }) {
     <div className="levels" role="group" aria-label="Risk">{LEVELS.map(([k, name]) => { const x = p.plans[k]; return <button key={k} type="button" className="panel" aria-pressed={k === level} onClick={() => setLevel(k)}>
       <span className="row between"><b>{name}</b>{k === p.fits && <span className="chip filled">Fits your time</span>}</span>
       <span className="level-amount"><strong>{whole(x.invested, c)}</strong><span className="muted">to invest</span></span>
-      <dl className="summary"><div><dt>Be ready to lose in a bad year</dt><dd className="down">{whole(-x.bad_year_money, c)}</dd></div><div><dt>Past return a year</dt><dd>{signedPercent(past(k), 1)}</dd></div><div><dt>Worst fall since {from}</dt><dd>{percent(x.worst_fall, 0)}</dd></div>
+      <dl className="summary"><div><dt>Be ready to lose in a bad year</dt><dd className="down">{whole(-x.bad_year_money, c)}</dd></div>{p.own && <div><dt>That loss, out of all you own</dt><dd>{percent((100 * x.bad_year_money) / p.own.total, 1)}</dd></div>}<div><dt>Past return a year</dt><dd>{signedPercent(past(k), 1)}</dd></div><div><dt>Worst fall since {from}</dt><dd>{percent(x.worst_fall, 0)}</dd></div>
         {!!since && Date.now() / 1000 - p.created > 86400 && <div><dt>Since suggested</dt><dd className={tone(since[k])}>{signedPercent(since[k], 1)}</dd></div>}</dl></button>; })}</div>
     <p className="muted small">A bad year comes about one year in twenty, and a worse one can come. <Info about="these figures">The bad year is based on how much the holdings swung in the last 5 years, or on their worst 12 months if those were worse. In 2008, before the period shown here, world shares fell by about half.</Info>{" "}
       Past returns don't tell the next years. <Info about="past returns">In {c}, with dividends, before fees and taxes. {LEVELS.some(([k]) => p.plans[k].annual_without_coins !== null) ? `Coins are left out of this figure, because their past rise can hardly repeat. With them it was ${LEVELS.filter(([k]) => p.plans[k].annual_without_coins !== null).map(([k, n]) => `${signedPercent(p.plans[k].annual, 1)} for ${n.toLowerCase()}`).join(" and ")}. ` : ""}The holdings were chosen today, so companies that did badly are missing, which makes the past look better than it was.</Info></p>
@@ -71,6 +83,7 @@ function Result({ p, reload }: { p: SuggestedPortfolio; reload: () => void }) {
       <div className="allocation"><div className="stack">{parts.map(({ r, value }) => <span key={r} title={`${ROLES[r][0]}: ${whole(value, c)}`} style={{ flexGrow: value / plan.amount, background: ROLES[r][1] }} />)}</div>
         <ul>{parts.map(({ r, value }) => <li key={r}><i style={{ background: ROLES[r][1] }} />{ROLES[r][0]}<b>{percent((100 * value) / plan.amount, 0)}</b><span>{whole(value, c)}</span></li>)}</ul></div>
       {plan.limited && <p className="muted">It's less than you have, so that a bad year should stay within the {whole(p.ask.most_loss!, c)} you could lose.</p>}
+      {p.own && <OwnEffect p={p} level={level} />}
       {p.aside > 0 && <p className="muted">{whole(p.aside, c)} stays aside for six months of spending.</p>}</section>
       <section className="panel pad"><h2>{p.words ? "Why this one" : "How it's put together"}</h2>{p.words ? <><p>{p.words[level]}</p><p>{p.words.summary}</p><h4>What could go wrong</h4><ul className="dots">{p.words.risks.map((r) => <li key={r}>{r}</li>)}</ul></>
         : <p>{p.model ? "The assistant chose the holdings, but your daily limit ran out before it could explain them." : "These are broad funds, without the assistant's choice."} Calmer holdings get more money than wilder ones, and no single one gets too much.</p>}</section></div>
@@ -91,16 +104,18 @@ export default function Portfolio() {
   const [id, setId] = useState<number | null>(null), [asking, setAsking] = useState(false), [removing, setRemoving] = useState(false), [waiting, setWaiting] = useState(false);
   const { data: fresh, error, reload } = usePolled<PortfolioPage>(() => api(`portfolio${id ? `?id=${id}` : ""}`), `portfolio${id}`, waiting ? 2000 : 0), [kept, setKept] = useState<PortfolioPage>();
   useEffect(() => { if (!fresh) return; setKept(fresh); setWaiting(fresh.building); if (fresh.error) setAsking(true); }, [fresh]);
-  const d = fresh ?? kept;
+  const d = fresh ?? kept, { data: ownNow, error: ownError, reload: reloadOwn } = usePolled<WealthPage>(() => api("wealth"), "wealth"), [ownKept, setOwnKept] = useState<WealthPage>(), own = ownNow ?? ownKept;
+  useEffect(() => { if (ownNow) setOwnKept(ownNow); }, [ownNow]);
   if (!d) return error ? <div className="page"><h1>Portfolio</h1><Note kind="bad">{error}</Note></div> : <div className="loading"><span className="spinner" /></div>;
   const p = d.current, building = d.building || waiting;
   return <div className="page"><header className="page-head"><h1>Portfolio</h1>
     {d.saved.length > 0 && !asking && !building && <><Select label="Suggestion" value={String(p?.id ?? "")} onChange={(v) => setId(+v)} options={d.saved.map((x) => [String(x.id), `${when(x.created)}, ${whole(x.amount, x.currency)}`] as const)} /><span className="grow" />
       <Button kind="ghost" icon="trash" aria-label="Delete this suggestion" onClick={() => setRemoving(true)} /><Button icon="plus" onClick={() => setAsking(true)}>New suggestion</Button></>}</header>
     {error && <Note kind="bad">{error}</Note>}{d.error && !building && <div role="alert"><Note kind="bad">{d.error}</Note></div>}
+    {own ? <Owned p={own} onSaved={(w) => { setOwnKept(w); reloadOwn(); }} /> : ownError && <Note kind="bad">{ownError}</Note>}
     {building ? <div className="panel empty tall" role="status"><span className="spinner" /><h3>Working out your portfolios</h3><p>With the assistant this can take a few minutes. You can use the rest of Trader meanwhile.</p></div>
       : asking || !p ? <>{!p && <p className="muted">Answer a few questions to get three portfolios, from lower to higher risk, with how much to put in each holding.</p>}
-        <Questions start={d.last_ask} building={building} onCancel={p ? () => setAsking(false) : undefined} onStarted={() => { setId(null); setAsking(false); setWaiting(true); reload(); }} /></>
+        <Questions start={d.last_ask} own={own} building={building} onCancel={p ? () => setAsking(false) : undefined} onStarted={() => { setId(null); setAsking(false); setWaiting(true); reload(); }} /></>
       : <Result key={p.id} p={p} reload={reload} />}
     <p className="muted small">A suggestion to think over, not financial advice. The assistant and these estimates can be wrong.</p>
     {removing && p && <Confirm title="Delete this suggestion?" action="Delete" text="Simulation accounts made from it stay." onClose={() => setRemoving(false)} onYes={() => attempt(async () => { await api(`portfolio/${p.id}`, "DELETE"); setKept(undefined); setId(null); reload(); }, "Suggestion deleted")} />}

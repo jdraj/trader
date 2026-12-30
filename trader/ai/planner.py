@@ -8,7 +8,7 @@ import threading
 
 from pydantic import Field
 
-from .. import db, portfolio
+from .. import db, portfolio, wealth
 from ..errors import TraderError
 from ..strategy import Strict
 from . import chat, spend, tools
@@ -38,6 +38,9 @@ reason, and past return says little about the next years.
 - smallest_buy is the least one can buy, in the investor's currency. Leave out what is more than about 4% of the amount for a company or 15% for a fund.
 - The Brain's leading_indicators table (OECD, 100 is the long-term trend) can serve as background on whether economies are speeding up or slowing down. It's no reason to pick a \
 single share. If you mention it in finish, write "Source: OECD" there.
+- held_elsewhere, if given, is what the investor has outside this portfolio. The app already lowers the share of gold, coins and bonds for it, so still offer a candidate for each. \
+EPF, ASB, fixed deposits and property depend on Malaysia and the ringgit, so with much of those lean towards funds from abroad, unless they wish otherwise. Don't tell them to withdraw \
+EPF or to sell what they have. If they have credit card debt, say in finish that paying it off comes first. If money is left each month, you may say what adding it regularly does.
 - Only markets the investor chose, symbols as on Yahoo Finance: AAPL, 1155.KL, 0700.HK, D05.SI, BTC-USD.
 
 Explaining, in finish: short, plain sentences to the investor as "you". Quote only numbers the app gave you. Never promise a return, and don't call any of them safe. bad_year is the \
@@ -74,14 +77,21 @@ def _look(symbols: list[str], currency: str) -> dict:
     return {"measured": [portfolio.figures(m) for m in found.values()], "unusable": wrong}
 
 
-def _study(provider_name: str, ask: portfolio.Ask) -> int:
+def _elsewhere(own: dict) -> dict:
+    return {"holdings": {wealth.OWNED[k]: round(v) for k, v in own["values"].items()}, "debts": {wealth.DEBTS[k]: round(v) for k, v in own["debts"].items()},
+            "each_month": {k: round(v) for k, v in own["month"].items() if v}}
+
+
+def _study(provider_name: str, ask: portfolio.Ask, own: dict | None) -> int:
     provider, model = chat.provider_for(provider_name, "portfolio"), chat.model_for(provider_name)
     definitions = [_tool("look_up", LookUp), _tool("build_portfolios", BuildPortfolios), _tool("finish", Finish),
                    *(d for d in tools.definitions() if d["name"] in ("get_company", "list_brain_tables", "ask_brain"))]
     allowed = {d["name"] for d in definitions}
     core = _look([s for m in ask.markets for s, _, _ in portfolio.CORE[m]], ask.currency)
-    given = {"investor": {**ask.model_dump(exclude={"wishes"}), "when_they_need_the_money": {"short": "within 3 years", "middle": "in 3 to 7 years", "long": "after more than 7 years"}[ask.years],
-                          "free_to_invest": ask.amount - portfolio.MONTHS_ASIDE * (ask.spending or 0)}, "broad_funds": core["measured"]}
+    given = {"investor": {**ask.model_dump(exclude={"wishes", "count_owned"}), "when_they_need_the_money": {"short": "within 3 years", "middle": "in 3 to 7 years", "long": "after more than 7 years"}[ask.years],
+                          "free_to_invest": ask.amount - portfolio._aside(ask, own)[0]}, "broad_funds": core["measured"]}
+    if own:
+        given["held_elsewhere"] = _elsewhere(own)
     history = [provider.user(f"<given>{json.dumps(given, ensure_ascii=False)}</given>\n<wishes>{ask.wishes or 'None'}</wishes>")]
     made, by = None, model
     for _ in range(STEPS):
@@ -105,7 +115,7 @@ def _study(provider_name: str, ask: portfolio.Ask) -> int:
                         raise TraderError("Call build_portfolios first.")
                     return portfolio.save(ask, made, words.model_dump(), by)
                 if call.name == "build_portfolios":
-                    made = portfolio.build(ask, _checked(BuildPortfolios, call.args).candidates)
+                    made = portfolio.build(ask, _checked(BuildPortfolios, call.args).candidates, own)
                     result, bad = _shown(made), False
                 elif call.name == "look_up":
                     result, bad = _look(_checked(LookUp, call.args).symbols, ask.currency), False
@@ -124,10 +134,11 @@ def _study(provider_name: str, ask: portfolio.Ask) -> int:
 
 def _run(provider_name: str | None, ask: portfolio.Ask) -> None:
     try:
+        own = portfolio.standing(ask)
         if provider_name:
-            _study(provider_name, ask)
+            _study(provider_name, ask, own)
         else:
-            portfolio.save(ask, portfolio.from_funds(ask))
+            portfolio.save(ask, portfolio.from_funds(ask, own))
     except TraderError as e:
         _problem["text"] = str(e)
     except Exception as e:

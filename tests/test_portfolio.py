@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from test_ai import claude, server  # noqa: F401
 from test_notes import use
 
-from trader import db, keys, market, paper, portfolio
+from trader import db, keys, market, paper, portfolio, wealth
 from trader.ai import planner, tools
 from trader.app import app
 from trader.errors import TraderError
@@ -17,7 +17,7 @@ from trader.errors import TraderError
 # symbol: kind, currency, price today, swing a year, growth a year
 FAKE = {"VT": ("etf", "USD", 100, .15, .08), "IEF": ("etf", "USD", 90, .05, .02), "IAU": ("etf", "USD", 60, .14, .06), "0820EA.KL": ("stock", "MYR", 1.7, .10, .03), "0800EA.KL": ("stock", "MYR", 1.2, .03, .03),
         "BTC-USD": ("crypto", "USD", 50000, .6, .5), "AAA": ("stock", "USD", 40, .25, .1), "BBB": ("stock", "USD", 50, .35, .1), "DEAR": ("stock", "USD", 90000, .25, .1), "NEW": ("stock", "USD", 40, .25, .1), "3X": ("etf", "USD", 40, 2.0, .1),
-        "BHP.AX": ("stock", "AUD", 40, .25, .1), "MYR=X": ("forex", "MYR", 4, .05, 0), "0700.HK": ("stock", "HKD", 400, .3, .1), "HKDMYR=X": ("forex", "MYR", .5, .05, 0)}
+        "BHP.AX": ("stock", "AUD", 40, .25, .1), "MYR=X": ("forex", "MYR", 4, .05, 0), "GC=F": ("other", "USD", 3110.34768, .15, 0), "0700.HK": ("stock", "HKD", 400, .3, .1), "HKDMYR=X": ("forex", "MYR", .5, .05, 0)}
 MARKETS = ["US", "Bursa Malaysia", "Crypto"]
 
 
@@ -171,3 +171,82 @@ def test_without_a_key_broad_funds_are_used_and_can_be_simulated(prices):
     assert client.post(f"/api/portfolio/{p['id']}/simulate", json={"level": "medium"}).status_code == 400 and len(paper.accounts()) == len(r["accounts"])
     client.delete(f"/api/portfolio/{p['id']}")
     assert client.get("/api/portfolio").json()["current"] is None
+
+
+def own(**kw):
+    wealth.save(wealth.Wealth(**kw))
+
+
+def test_gold_epf_and_income_add_up(prices):
+    client = TestClient(app, base_url="http://127.0.0.1:8787")
+    assert client.get("/api/wealth").json()["total"] == 0
+    r = client.put("/api/wealth", json={"owned": {"gold": 50, "epf": 100_000, "property": 400_000}, "debts": {"home_loan": 300_000}, "income": {"salary": 5000, "rental": 1500}, "spending": 4000}).json()
+    assert r["values"]["gold"] == pytest.approx(50 * 100 * 4) and r["net"] == pytest.approx(220_000) and r["month"] == {"income": 6500, "passive": 1500, "spending": 4000, "left": 2500}
+    assert client.get("/api/wealth").json()["entered"]["owned"]["gold"] == 50
+    assert client.put("/api/wealth", json={"owned": {"gold": -1}}).status_code == 422 and client.put("/api/wealth", json={"owned": {"yacht": 1}}).status_code == 422
+    own(owned={"gold": 9000}, gold_in="ringgit")
+    assert wealth.page()["values"] == {"gold": 9000}
+
+
+def test_the_last_gold_price_is_kept_when_none_loads(prices, monkeypatch):
+    own(owned={"gold": 10})
+    def fail(*a):
+        raise TraderError("offline")
+    monkeypatch.setattr(market, "candles", fail)
+    assert wealth.page()["values"]["gold"] is None
+    with pytest.raises(TraderError, match="gold"):
+        portfolio.standing(ask())
+    db.set_setting("gold_gram", [400, 1.0])
+    assert wealth.page()["values"]["gold"] == 4000
+
+
+def weights(r, level):
+    return {h["symbol"]: h["weight"] for h in r["plans"][level]["holdings"]}
+
+
+def test_what_is_owned_changes_what_to_buy(prices):
+    plain = portfolio.build(ask(), PICKS)
+    assert portfolio.standing(ask()) is None and plain["own"] is None
+    own(owned={"gold": 20_000, "coins": 30_000}, gold_in="ringgit")
+    a = ask()
+    r = portfolio.build(a, PICKS, portfolio.standing(a))
+    for level in portfolio.LEVELS:
+        assert "IAU" not in weights(r, level) and "BTC-USD" not in weights(r, level)
+        assert r["plans"][level]["swing"] <= portfolio.LEVELS[level]["swing"] + 0.5
+    assert weights(r, "medium")["VT"] > weights(plain, "medium")["VT"] and r["own"]["changed"]["low"] == {"gold": [8, 0.0]} and r["own"]["total"] == 150_000
+    assert portfolio.standing(ask(count_owned=False)) is None
+    json.dumps(r)
+
+
+def test_epf_stands_in_for_bonds_only_when_the_money_is_needed_late(prices):
+    own(owned={"epf": 200_000})
+    def made(years):
+        a = ask(years=years)
+        return portfolio.build(a, PICKS, portfolio.standing(a))
+    bonds = {"IEF", "0800EA.KL"}
+    def held(r):
+        return sum(w for s, w in weights(r, "medium").items() if s in bonds)
+    late, soon = made("long"), made("middle")
+    assert held(soon) / 2 - 2 < held(late) < held(soon) - 8 and weights(late, "medium")["VT"] > weights(soon, "medium")["VT"] and late["plans"]["medium"]["swing"] <= 12.5 and bonds & set(weights(made("long"), "low"))
+
+
+def test_fixed_deposits_cover_the_six_months_first(prices):
+    own(owned={"deposits": 20_000, "asb": 5000}, income={"salary": 9000})
+    a = ask(spending=5000)
+    r = portfolio.build(a, PICKS, portfolio.standing(a))
+    assert (r["aside"], r["free"], r["own"]["covered"]) == (5000, 95_000, 25_000) and r["own"]["changed"]["medium"] == {} and r["own"]["month"]["left"] == 4000
+    dollars = portfolio.standing(ask(currency="USD"))
+    assert dollars["values"]["deposits"] == pytest.approx(5000) and dollars["month"]["income"] == pytest.approx(2250)
+
+
+def test_the_assistant_sees_what_is_owned_only_if_it_counts(prices, server):
+    keys.save("anthropic", "sk-ant-test-key")
+    own(owned={"epf": 123_456}, income={"rental": 1500})
+    for count in (True, False):
+        server.requests.clear()
+        server.replies = [claude([use("build_portfolios", "t1", candidates=[p.model_dump() for p in PICKS])], "tool_use"), claude([use("finish", "t2", summary="s", low="l", medium="m", high="h", risks=["r"])], "tool_use")]
+        planner.start("anthropic", ask(count_owned=count))
+        wait()
+        assert planner.status()["error"] is None
+        assert ("123456" in json.dumps(server.requests[0][2]["messages"])) is count
+    assert tools.call("get_suggested_portfolio", {}, None)[0]["held_outside_trader"]["owned"] == {"EPF": 123_456}
