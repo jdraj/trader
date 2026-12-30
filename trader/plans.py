@@ -69,13 +69,25 @@ def loss(buys: list[tuple[float, float]], stop: float, costs: Costs) -> float:
     return cost(buys, costs) - qty * at + costs.fee(qty, at)
 
 
-def _most(rules, lot: float) -> float:
-    """The largest quantity that keeps every rule. Each is a function that grows evenly with the quantity, and its limit."""
+class _Even(Costs):
+    """The same costs without the lower fee for less than one share, so they grow evenly with the quantity and are never too low."""
+    def fee(self, qty: float, price: float) -> float:
+        return self.per_order + abs(qty) * price * self.percent / 100 + abs(qty) * self.per_unit
+
+
+def _most(rules, costs: Costs, price: float, lot: float, least: float) -> float:
+    """The largest quantity that keeps every rule. `rules` gives them for some costs: functions of the quantity, and their limits."""
     room = math.inf
-    for f, limit in rules:
+    for f, limit in rules(_Even(**costs.model_dump())):
         base = f(0.0)
         room = min(room, (limit - base) / max(f(1.0) - base, 1e-12))
-    return max(0.0, round(math.floor(room / lot + 1e-9) * lot, 8))
+    if lot < 1 and room < 1:  # the lower fee leaves room for a little more
+        real, low, high = rules(costs), max(0, math.floor(room / lot + 1e-9)), round(1 / lot)
+        while high - low > 1:
+            mid = (low + high) // 2
+            low, high = (mid, high) if all(f(mid * lot) <= limit for f, limit in real) else (low, mid)
+        room = low * lot
+    return market.round_down(room, price, lot, least)
 
 
 def path(plan: Plan, price: float) -> list[tuple[float, float]]:
@@ -88,34 +100,41 @@ def path(plan: Plan, price: float) -> list[tuple[float, float]]:
     return out
 
 
-def units(plan: Plan, price: float, lot: float, costs: Costs) -> float:
+def units(plan: Plan, price: float, lot: float, costs: Costs, least: float = 0.0) -> float:
     """How much each step buys, so that no step can break the budget or the most that may be lost."""
-    way, rules = path(plan, price), []
-    for k in range(1, plan.steps + 1):
-        def buys(q, k=k):
-            return [(q, p * HEADROOM) for p, _ in way[:k]]
-        rules += [(lambda q, b=buys: cost(b(q), costs), plan.budget), (lambda q, b=buys, s=way[k - 1][1]: loss(b(q), s, costs), plan.max_loss)]
-    return _most(rules, lot)
+    way = path(plan, price)
+
+    def rules(costs):
+        out = []
+        for k in range(1, plan.steps + 1):
+            def buys(q, k=k):
+                return [(q, p * HEADROOM) for p, _ in way[:k]]
+            out += [(lambda q, b=buys: cost(b(q), costs), plan.budget), (lambda q, b=buys, s=way[k - 1][1]: loss(b(q), s, costs), plan.max_loss)]
+        return out
+    return _most(rules, costs, min(p for p, _ in way), lot, least)
 
 
-def fits(plan: Plan, bought: list[tuple[float, float]], price: float, stop: float, lot: float, costs: Costs) -> float:
+def fits(plan: Plan, bought: list[tuple[float, float]], price: float, stop: float, lot: float, costs: Costs, least: float = 0.0) -> float:
     """How much a next step can buy, given what the earlier ones really cost."""
-    return _most([(lambda q: cost([*bought, (q, price)], costs), plan.budget), (lambda q: loss([*bought, (q, price)], stop, costs), plan.max_loss)], lot)
+    def rules(costs):
+        return [(lambda q: cost([*bought, (q, price)], costs), plan.budget), (lambda q: loss([*bought, (q, price)], stop, costs), plan.max_loss)]
+    return _most(rules, costs, price, lot, least)
 
 
 def _average(buys: list[tuple[float, float]]) -> float:
     return sum(q * p for q, p in buys) / sum(q for q, _ in buys)
 
 
-def schedule(plan: Plan, price: float, lot: float, costs: Costs, currency: str) -> list[dict]:
+def schedule(plan: Plan, price: float, lot: float, costs: Costs, currency: str, least: float = 0.0) -> list[dict]:
     """The whole plan in figures, or an error that says what doesn't fit."""
-    way, qty = path(plan, price), units(plan, price, lot, costs)
+    way, qty = path(plan, price), units(plan, price, lot, costs, least)
     if qty <= 0:
-        one = [(lot, p * HEADROOM) for p, _ in way]
+        smallest = min(1.0, math.ceil(least / min(p for p, _ in way) / lot) * lot) if least else lot
+        one = [(smallest, p * HEADROOM) for p, _ in way]
         budget, risk = cost(one, costs), max(loss(one[:k + 1], way[k][1], costs) for k in range(plan.steps))
         need = [f"a budget of {currency} {math.ceil(budget):,}"] if budget > plan.budget else []
         need += [f"{currency} {math.ceil(risk):,} as the most you can lose"] if risk > plan.max_loss else []
-        raise TraderError(f"Even {f'one lot of {lot:g}' if lot > 1 else f'{lot:g}'} in each step is too much. This plan needs at least {' and '.join(need)}. Fewer steps or a closer stop loss need less.")
+        raise TraderError(f"Even {f'one lot of {lot:g}' if lot > 1 else f'{smallest:.10g}'} in each step is too much. This plan needs at least {' and '.join(need)}. Fewer steps or a closer stop loss need less.")
     rows, buys = [], []
     for n, (p, stop) in enumerate(way, 1):
         buys.append((qty, p))
@@ -137,7 +156,7 @@ def _venue(where: str, account_id: str, symbol: str) -> dict:
         a = paper.account(int(account_id))
         if info.currency != a["currency"]:
             raise TraderError(f"{info.symbol} trades in {info.currency}, but this account holds {a['currency']}. Use or create a {info.currency} simulation account.")
-        return {"account": str(a["id"]), "env": "sim", "label": a["name"], "symbol": info.symbol, "name": info.name, "currency": info.currency, "lot": info.lot,
+        return {"account": str(a["id"]), "env": "sim", "label": a["name"], "symbol": info.symbol, "name": info.name, "currency": info.currency, "lot": info.sizes()[0], "least": info.sizes()[1],
                 "costs": costs_for(info.symbol, Costs.model_validate(a["costs"])), "power": a["buying_power"], "detail": a}
     if options.parse(symbol):
         raise TraderError("Step plans trade shares, not options.")
@@ -147,7 +166,7 @@ def _venue(where: str, account_id: str, symbol: str) -> dict:
     if not a["shares"] or place not in a["markets"]:
         raise TraderError(f"{a['label']} can't trade {symbol}. Moomoo's Paper Trading accounts cover US and Hong Kong shares.")
     info, currency = market.candles(symbol, "1d")[1], broker.MARKETS[place]
-    return {"account": a["id"], "env": "paper", "label": a["label"], "symbol": symbol, "name": info.name, "currency": currency, "lot": broker.lot_size(symbol, info),
+    return {"account": a["id"], "env": "paper", "label": a["label"], "symbol": symbol, "name": info.name, "currency": currency, "lot": broker.lot_size(symbol, info), "least": 0.0,
             "costs": costs_for(symbol, default_costs(currency)), "power": a["power"] if a["power"] is not None else a["cash"], "detail": a}
 
 
@@ -174,7 +193,7 @@ def _round(p: dict, price: float) -> float:
 def preview(plan: Plan, where: str, account_id: str, symbol: str) -> dict:
     v = _venue(where, account_id, symbol)
     price, trading = _price(v["symbol"])
-    return {"symbol": v["symbol"], "currency": v["currency"], "price": price, "open": trading, "lot": v["lot"], "rows": schedule(plan, price, v["lot"], v["costs"], v["currency"])}
+    return {"symbol": v["symbol"], "currency": v["currency"], "price": price, "open": trading, "lot": v["lot"], "rows": schedule(plan, price, v["lot"], v["costs"], v["currency"], v["least"])}
 
 
 # ---- Starting and stopping ----
@@ -193,7 +212,7 @@ def start(plan: Plan, where: str, account_id: str, symbol: str) -> dict:
     symbol, a = v["symbol"], v["detail"]
     if v["power"] is not None and plan.budget > v["power"]:
         raise TraderError(f"This account can only spend {v['currency']} {v['power']:,.2f}. Use a smaller budget.")
-    schedule(plan, _price(symbol)[0], v["lot"], v["costs"], v["currency"])
+    schedule(plan, _price(symbol)[0], v["lot"], v["costs"], v["currency"], v["least"])
     with _lock, db.LOCK:
         using(v["env"], v["account"], symbol)
         if v["env"] == "sim":
@@ -203,8 +222,8 @@ def start(plan: Plan, where: str, account_id: str, symbol: str) -> dict:
                 raise TraderError(f"This account already holds {symbol} or has an open order for it, and a simulation account has one stop loss for each symbol. Close those first, or use a different account.")
         elif db.row("SELECT 1 FROM runs WHERE active=1 AND account=? AND symbol=?", (v["account"], symbol)):
             raise TraderError(f"A strategy already trades {symbol} in this account. Stop it first.")
-        new = db.run("INSERT INTO plans(account,env,label,symbol,name,currency,kind,spec,lot,costs,message,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                     (v["account"], v["env"], v["label"], symbol, v["name"], v["currency"], plan.kind, plan.model_dump_json(), v["lot"], v["costs"].model_dump_json(), "Starting", db.now()))
+        new = db.run("INSERT INTO plans(account,env,label,symbol,name,currency,kind,spec,lot,least,costs,message,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (v["account"], v["env"], v["label"], symbol, v["name"], v["currency"], plan.kind, plan.model_dump_json(), v["lot"], v["least"], v["costs"].model_dump_json(), "Starting", db.now()))
     _advance(new)
     return get(new)
 
@@ -227,7 +246,7 @@ def stop(plan_id: int) -> dict:
         _sync(p)
         _withdraw(p, "The plan was stopped", "buy")
         have = _held(_orders(plan_id))
-        _set(plan_id, active=0, message=f"Stopped. Still holding {have:g}, with the stop loss" if have else "Stopped")
+        _set(plan_id, active=0, message=f"Stopped. Still holding {have:.10g}, with the stop loss" if have else "Stopped")
     return get(plan_id)
 
 
@@ -439,7 +458,7 @@ def _decide(p: dict) -> str | None:
     if sells:
         _withdraw(p, "Some of the shares were sold", "buy")
         _set(p["id"], active=0)
-        return f"Some of its shares were sold, so it buys no more. Still holding {have:g}, with the stop loss"
+        return f"Some of its shares were sold, so it buys no more. Still holding {have:.10g}, with the stop loss"
     if have and p["env"] == "sim" and (said := _loose(p)):
         _withdraw(p, "The stop loss was changed", "buy")
         return said
@@ -482,7 +501,7 @@ def _exits(p: dict, orders: list[dict], have: float, price: float) -> str | None
     if any(o["status"] == "failed" and db.now() - o["time"] < 1800 for o in sells):
         return "Moomoo didn't accept the sale. Trader tries again within half an hour"
     level, name = (p["stop"], "stop loss") if why == "stop" else (last["target"], "take profit")
-    _write(p, "sell", why, have, price, None, None, f"The price reached the {name} of {level:,.6g} set by your step plan.", f"Sell {have:g} {p['symbol']}?")
+    _write(p, "sell", why, have, price, None, None, f"The price reached the {name} of {level:,.6g} set by your step plan.", f"Sell {have:.10g} {p['symbol']}?")
     return f"{name.capitalize()} reached: waiting for your approval to sell"
 
 
@@ -498,7 +517,7 @@ def _outdated(p: dict, plan: Plan, o: dict, bought: list, price: float, trading:
     slack = min(plan.step_percent, plan.stop_percent) / 400
     if abs(price / o["price"] - 1) > max(slack, HEADROOM - 1) or (bought and not _reached(p, plan, price, slack)):
         return "The price moved away before you approved this"
-    if fits(plan, bought, price, o["stop"], p["lot"], Costs.model_validate_json(p["costs"])) < o["qty"] - 1e-9:
+    if fits(plan, bought, price, o["stop"], p["lot"], Costs.model_validate_json(p["costs"]), p["least"]) < o["qty"] - 1e-9:
         return "The price moved, so this step no longer fits your limits"
     return None
 
@@ -513,7 +532,7 @@ def _step(p: dict, plan: Plan, orders: list[dict], bought: list, price: float, t
         _withdraw(p, why, "buy")
         if any(o["id"] == old["id"] and o["status"] == "waiting" for o in _orders(p["id"])):
             return "An order is on its way"
-    holding = f"Holding {_held(orders):g}. " if bought else ""
+    holding = f"Holding {_held(orders):.10g}. " if bought else ""
     if not trading:
         return f"{holding}Waiting for the market to open"
     if bought and not _reached(p, plan, price):
@@ -531,11 +550,11 @@ def _step(p: dict, plan: Plan, orders: list[dict], bought: list, price: float, t
     if stop >= price:
         return f"{holding}The price is at the stop loss"
     if not bought:
-        schedule(plan, price, p["lot"], costs, p["currency"])  # says what is missing if the price rose too far
-        qty = units(plan, price, p["lot"], costs)
+        schedule(plan, price, p["lot"], costs, p["currency"], p["least"])  # says what is missing if the price rose too far
+        qty = units(plan, price, p["lot"], costs, p["least"])
     elif n <= plan.steps:
-        qty = min(bought[-1][0], fits(plan, bought, price * HEADROOM, stop, p["lot"], costs))
-        qty = round(math.floor(qty / p["lot"] + 1e-9) * p["lot"], 8)
+        qty = min(bought[-1][0], fits(plan, bought, price * HEADROOM, stop, p["lot"], costs, p["least"]))
+        qty = market.round_down(qty, price, p["lot"], p["least"])
     else:
         qty = 0
     if qty <= 0:  # nothing left to buy, but a rising stop loss keeps following the price
@@ -547,7 +566,7 @@ def _step(p: dict, plan: Plan, orders: list[dict], bought: list, price: float, t
     if target and target <= price:
         return f"{holding}The price is at the take profit"
     why = "The first step of your plan." if not bought else f"The price {'rose' if plan.kind == 'trend' else 'fell'} {abs(price / p['anchor'] - 1) * 100:.1f}% since the last step."
-    _write(p, "buy", "step", qty, price, stop, target, f"{NAMES[plan.kind]}, step {n} of {plan.steps}. {why}", f"Step {n} of {plan.steps}: buy {qty:g} {p['symbol']}?", n)
+    _write(p, "buy", "step", qty, price, stop, target, f"{NAMES[plan.kind]}, step {n} of {plan.steps}. {why}", f"Step {n} of {plan.steps}: buy {qty:.10g} {p['symbol']}?", n)
     return f"Step {n} of {plan.steps}: waiting for your approval"
 
 
@@ -653,7 +672,7 @@ def tick_paper() -> None:
 
 # ---- Testing on past prices ----
 
-def simulate(df: pd.DataFrame, plan: Plan, costs: Costs, lot: float) -> tuple[np.ndarray, list[dict]]:
+def simulate(df: pd.DataFrame, plan: Plan, costs: Costs, lot: float, least: float = 0.0) -> tuple[np.ndarray, list[dict]]:
     """One plan after another, each starting at the open after the last one ended. Inside a bar the order of events isn't known, so the bad ones
     count first: the old stop loss before a new step, and a raised stop loss as soon as the bar's low is under it."""
     o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
@@ -661,8 +680,8 @@ def simulate(df: pd.DataFrame, plan: Plan, costs: Costs, lot: float) -> tuple[np
 
     def buy(i, price, stop):
         nonlocal cash
-        q = pos["qty"] if not pos["buys"] else min(pos["buys"][-1][0], fits(pos["plan"], pos["buys"], price, stop, lot, costs))
-        q = round(math.floor(q / lot + 1e-9) * lot, 8)
+        q = pos["qty"] if not pos["buys"] else min(pos["buys"][-1][0], fits(pos["plan"], pos["buys"], price, stop, lot, costs, least))
+        q = market.round_down(q, price, lot, least)
         if q > 0:
             cash -= cost([(q, price)], costs)
             pos["fees"] += costs.fee(q, costs.slip(price, True))
@@ -684,7 +703,7 @@ def simulate(df: pd.DataFrame, plan: Plan, costs: Costs, lot: float) -> tuple[np
         fresh = pos is None
         if fresh:
             money = plan.model_copy(update={"budget": min(plan.budget, cash), "max_loss": min(plan.max_loss, cash)})
-            qty = units(money, o[i], lot, costs) if cash > 0 else 0
+            qty = units(money, o[i], lot, costs, least) if cash > 0 else 0
             if qty > 0:
                 pos = {"plan": money, "qty": qty, "buys": [], "bars": [], "fees": 0.0, "anchor": o[i], "stop": stop_for(plan, o[i], None)}
                 buy(i, o[i], pos["stop"])
@@ -725,9 +744,9 @@ def test(plan: Plan, symbol: str, interval: str = "1d", start: str | None = None
     df = market.slice_period(market.closed_bars(frame, interval), start, end)
     if len(df) < backtest.MIN_BARS:
         raise TraderError(f"Only {len(df)} bars in that period. Choose a longer period or a smaller bar size.")
-    equity, done = simulate(df, plan, costs, info.lot)
+    equity, done = simulate(df, plan, costs, *info.sizes())
     if not done:
-        raise TraderError("No plan could start in this period, because the budget or the most you can lose is too small for one share or lot in each step.")
+        raise TraderError("No plan could start in this period, because the budget or the most you can lose is too small for the smallest order in each step.")
     hold, times = df["close"].to_numpy() / df["open"].iloc[0] * plan.budget, market.chart_times(df.index).tolist()
     for t in done:
         t["entry_time"], t["exit_time"] = times[t["entry_bar"]], times[t["exit_bar"]]

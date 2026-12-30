@@ -73,7 +73,7 @@ def test_a_price_that_moved(fake_market, account):
 
 def test_size_never_exceeds_buying_power(fake_market, account):
     p = suggestions.get(suggest(stop_loss=99.9))["plan"]
-    assert p["qty"] == 99
+    assert 99.9 < p["qty"] < 100 and p["qty"] * 100 * 1.0005 * 1.0003 + 0.99 <= 10_000
     assert suggestions.place(1, str(account), 99, 100)["order"]["status"] == "filled"
 
 

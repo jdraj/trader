@@ -12,11 +12,11 @@ FREE = Costs(per_order=0, percent=0, per_unit=0, slippage_bps=0)
 RULE = {"conditions": [{"left": {"kind": "price", "field": "close"}, "op": "above", "right": {"kind": "number", "value": 0}}]}
 
 
-def play(rows, entry, exit_=(), lot=1, cash=1000, costs=FREE, **spec):
+def play(rows, entry, exit_=(), lot=1, cash=1000, costs=FREE, least=0.0, **spec):
     df = bars(rows)
     flags = lambda on: [i in on for i in range(len(df))]
     s = parse({"entry": RULE, "exit": RULE, **spec})
-    return backtest.simulate(df, flags(entry), flags(exit_), s, cash, costs, lot)
+    return backtest.simulate(df, flags(entry), flags(exit_), s, cash, costs, lot, least)
 
 
 def test_signal_trades_at_next_open_not_signal_close():
@@ -152,3 +152,12 @@ def test_yahoo_data_is_normalised(monkeypatch):
     df, info = market.candles("1155.kl", "1d")
     assert (info.currency, info.kind, info.lot, len(df)) == ("MYR", "stock", 100, 2) and list(df) == market.COLUMNS
     assert df.high.iloc[1] == 2
+
+
+def test_small_accounts_buy_parts_of_a_us_share():
+    rows = [(200,) * 4, (200,) * 4, (220,) * 4]
+    assert play(rows, {0}, cash=100)[1] == []
+    equity, trades = play(rows, {0}, cash=100, lot=0.0001, least=5)
+    assert trades[0]["qty"] == 0.5 and equity[-1] == pytest.approx(110)
+    assert play(rows, {0}, cash=4, lot=0.0001, least=5)[1] == []
+    assert play([(3,) * 4] * 3, {0}, cash=4.5, lot=0.0001, least=5)[1][0]["qty"] == 1  # too small for a part, but enough for a whole one

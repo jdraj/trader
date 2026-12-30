@@ -126,7 +126,7 @@ class PlaceOrder(Strict):
     symbol: str
     side: Literal["buy", "sell"]
     type: Literal["market", "limit", "stop"] = "market"
-    qty: float = Field(gt=0)
+    qty: float = Field(gt=0, description="US shares can be bought in parts of 0.0001, for at least 5 US dollars. Short sales need whole shares")
     price: float | None = Field(None, description="For limit and stop orders")
     stop_loss: float | None = Field(None, description="Price that closes the position at a loss")
     take_profit: float | None = Field(None, description="Price that closes the position at a profit")

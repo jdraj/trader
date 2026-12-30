@@ -1,7 +1,7 @@
 export type Params = Record<string, number | string>;
 export interface Study { name: string; params: Params }
 export interface StudyData extends Study { overlay: boolean; lines: Record<string, (number | null)[]> }
-export interface Instrument { symbol: string; name: string; currency: string; timezone: string; kind: string; source: string; delay_note: string; lot: number }
+export interface Instrument { symbol: string; name: string; currency: string; timezone: string; kind: string; source: string; delay_note: string; lot: number; fractional: boolean }
 export interface ChartData {
   instrument: Instrument; times: number[]; studies: StudyData[];
   open: number[]; high: number[]; low: number[]; close: number[]; volume: number[];

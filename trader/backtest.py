@@ -18,7 +18,7 @@ from .strategy import Costs, Strategy, distances, quantity, signals, with_compan
 MIN_BARS = 60
 
 
-def simulate(df: pd.DataFrame, entry, exit_, strategy: Strategy, cash: float, costs: Costs, lot: float):
+def simulate(df: pd.DataFrame, entry, exit_, strategy: Strategy, cash: float, costs: Costs, lot: float, least: float = 0.0):
     """Returns the equity at each bar's close and the list of trades."""
     o, h, l, c = (df[k].to_numpy() for k in ("open", "high", "low", "close"))
     entry, exit_ = np.asarray(entry, bool), np.asarray(exit_, bool)
@@ -48,7 +48,7 @@ def simulate(df: pd.DataFrame, entry, exit_, strategy: Strategy, cash: float, co
             elif not pos and entry[i - 1] and not exit_[i - 1] and not (needs_atr and math.isnan(atr[i - 1])):
                 price = costs.slip(o[i], buying=sign > 0)
                 stop, target = distances(strategy, price, atr[i - 1])
-                qty = quantity(strategy, cash, price, stop, lot, costs)
+                qty = quantity(strategy, cash, price, stop, lot, costs, least)
                 if qty > 0:
                     fee = costs.fee(qty, price)
                     cash -= fee
@@ -121,7 +121,7 @@ def run(strategy: Strategy, symbol: str, interval: str, cash: float = 10_000, co
         warnings.append(f"Tested from {first:%d %B %Y}, because the company figures these rules use start then.")
     if len(df) < MIN_BARS:
         raise TraderError(f"Only {len(df)} bars in that period. Choose a longer period or a smaller bar size.")
-    equity, trades = simulate(df, entry.reindex(df.index), exit_.reindex(df.index), strategy, cash, costs, info.lot)
+    equity, trades = simulate(df, entry.reindex(df.index), exit_.reindex(df.index), strategy, cash, costs, *info.sizes(strategy.direction == "long"))
 
     hold = df["close"].to_numpy() / df["open"].iloc[0] * cash
     split = int(len(df) * (1 - holdout_percent / 100)) if holdout_percent else len(df)
@@ -137,7 +137,7 @@ def run(strategy: Strategy, symbol: str, interval: str, cash: float = 10_000, co
     summary["buy_hold_drawdown"] = 100 * float((1 - hold / np.maximum.accumulate(hold)).max())
 
     if not trades:
-        warnings.append("No trades. The entry conditions were never met, or the starting cash can't buy one lot.")
+        warnings.append("No trades. The entry conditions were never met, or the starting cash is too small for one order.")
     elif len(trades) < 30:
         warnings.append(f"Only {len(trades)} trades. That's too few to tell skill from luck; 30 or more is a better test.")
     if parts and parts["tuning"]["total_return"] > 0 > parts["unseen"]["total_return"]:

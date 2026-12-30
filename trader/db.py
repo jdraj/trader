@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS fills(
 CREATE INDEX IF NOT EXISTS fills_run ON fills(run_id);
 CREATE TABLE IF NOT EXISTS plans(
   id INTEGER PRIMARY KEY, account TEXT NOT NULL, env TEXT NOT NULL, label TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL, currency TEXT NOT NULL,
-  kind TEXT NOT NULL, spec TEXT NOT NULL, lot REAL NOT NULL, costs TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, watching INTEGER NOT NULL DEFAULT 1,
+  kind TEXT NOT NULL, spec TEXT NOT NULL, lot REAL NOT NULL, least REAL NOT NULL DEFAULT 0, costs TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, watching INTEGER NOT NULL DEFAULT 1,
   anchor REAL, stop REAL, missing REAL, message TEXT, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS plan_orders(
   id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL, step INTEGER, side TEXT NOT NULL, why TEXT NOT NULL, qty REAL NOT NULL, price REAL NOT NULL,
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS alert_events(
 """
 
 # Columns that tables made by an earlier version don't have yet.
-ADDED = {"journal_notes": {"verdict": "TEXT"}, "runs": {"prices": "TEXT"}, "chats": {"setup": "TEXT"}, "ideas": {"origin": "TEXT NOT NULL DEFAULT 'chat'", "since_news": "TEXT", "outcome": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
+ADDED = {"journal_notes": {"verdict": "TEXT"}, "runs": {"prices": "TEXT"}, "plans": {"least": "REAL NOT NULL DEFAULT 0"}, "chats": {"setup": "TEXT"}, "ideas": {"origin": "TEXT NOT NULL DEFAULT 'chat'", "since_news": "TEXT", "outcome": "TEXT"}, "alert_events": {"ticket_id": "INTEGER"},
          "tickets": {"stop_n": "INTEGER NOT NULL DEFAULT 0", "run_id": "INTEGER", "bar": "REAL", "watch_stop": "REAL", "target": "REAL", "why": "TEXT", "expires": "REAL",
                      "multiplier": "REAL NOT NULL DEFAULT 1", "seen": "REAL", "plan_id": "INTEGER"}}
 

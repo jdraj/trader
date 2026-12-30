@@ -49,6 +49,43 @@ def test_no_step_can_break_the_budget_or_the_most_to_lose(kind, costs):
     assert tried > 100
 
 
+@pytest.mark.parametrize("kind", ["trend", "dip"])
+def test_small_plans_in_parts_of_a_share(kind):
+    rng, tried, missed = np.random.default_rng(2), 0, 0
+    for _ in range(400):
+        price, budget = float(rng.uniform(2, 900)), float(rng.uniform(8, 150))
+        plan = Plan(kind=kind, steps=int(rng.integers(2, 4)), budget=budget, max_loss=budget * float(rng.uniform(0.05, 0.5)), step_percent=float(rng.uniform(1, 15)), stop_percent=float(rng.uniform(1, 15)))
+        qty = plans.units(plan, price, 0.0001, FEES, 5)
+        if not qty:
+            missed += 1
+            with pytest.raises(TraderError, match="needs at least"):
+                plans.schedule(plan, price, 0.0001, FEES, "USD", 5)
+            continue
+        tried += 1
+        way = plans.path(plan, price)
+        assert qty % 1 == 0 or qty * min(p for p, _ in way) >= 5
+        buys = [(qty, p * plans.HEADROOM) for p, _ in way]
+        assert plans.cost(buys, FEES) <= plan.budget and all(plans.loss(buys[:k + 1], s, FEES) <= plan.max_loss for k, (_, s) in enumerate(way))
+    assert tried > 100 and missed > 10
+
+
+def test_a_small_plan_buys_parts_in_simulation(fake_market):
+    a = paper.create_account("Small", "USD", 100)["id"]
+    p = plans.start(Plan(kind="trend", steps=3, budget=60, max_loss=6, step_percent=5, stop_percent=5), "sim", str(a), "AAPL")
+    o = plans.approve(p["waiting"]["id"])
+    held = paper.account(a)["positions"][0]["qty"]
+    assert o["status"] == "filled" and 0.05 < held < 0.3 and plans.get(p["id"])["held"] == held
+    fake_market.bar(105, 105.5, 105, 105.5)
+    plans.tick_sim()
+    step = plans.get(p["id"])["waiting"]
+    assert 0 < step["qty"] <= held
+    plans.approve(step["id"])
+    fake_market.bar(98, 98, 98, 98)
+    paper.process("AAPL")
+    plans.tick_sim()
+    assert not paper.account(a)["positions"] and not plans.get(p["id"])["active"] and paper.account(a)["cash"] > 94
+
+
 def test_schedules():
     up = plans.schedule(Plan(**TREND), 100, 1, FREE, "USD")
     assert [round(r["price"], 2) for r in up] == [100, 105, 110.25] and [round(r["stop"], 2) for r in up] == [95, 99.75, 104.74]
