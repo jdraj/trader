@@ -215,11 +215,29 @@ def test_stop_loss_gives_up_and_says_so_when_shares_are_gone(opend, monkeypatch)
 
 def test_bursa_shares_with_real_money(opend):
     broker.configure(real=True)
-    t = broker.approve(broker.create(REAL, "1155.KL", "buy", "limit", 100, 10)["id"], ACCEPT)
-    assert (t["status"], t["currency"]) == ("filled", "MYR")
+    opend.positions.append(("1155", 71, 100))  # bought in the Moomoo app
     p = broker.account(REAL)["positions"][0]
     assert (p["symbol"], p["qty"], p["currency"]) == ("1155.KL", 100, "MYR")
-    assert broker.create(REAL, "1155.KL", "sell", "limit", 100, 11)["status"] == "waiting"
+    for side in ("buy", "sell"):
+        with pytest.raises(TraderError, match="Moomoo app"):
+            broker.create(REAL, "1155.KL", side, "limit", 100, 10)
+    assert not broker.tickets() and not opend.placed
+
+
+def test_bursa_orders_written_by_an_older_version_are_not_sent(opend, monkeypatch):
+    broker.configure(real=True)
+    opend.positions.append(("1155", 71, 100))
+    with monkeypatch.context() as m:
+        m.setattr(broker, "by_hand", lambda *a: None)
+        t = broker.create(REAL, "1155.KL", "sell", "limit", 100, 11)
+        bought = broker.create(REAL, "1155.KL", "buy", "limit", 100, 10, stop_loss=9)
+    with pytest.raises(TraderError, match="Moomoo app"):
+        broker.approve(t["id"], ACCEPT)
+    assert broker.ticket(t["id"])["status"] == "waiting"
+    db.run("UPDATE tickets SET status='filled', filled=100 WHERE id=?", (bought["id"],))
+    broker.tick()
+    b = broker.ticket(bought["id"])
+    assert b["stop_state"] == "failed" and "Moomoo app" in b["stop_message"] and not opend.placed
 
 
 def test_older_rows_get_moomoos_own_name():

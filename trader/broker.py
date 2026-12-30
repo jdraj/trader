@@ -397,6 +397,13 @@ def live_prices() -> list[dict]:
 
 # ---- Tickets ----
 
+def by_hand(symbol: str, real: bool) -> str | None:
+    """Why Trader can't send this order, if so. Moomoo takes no real orders for Malaysian shares from other programs (its support, December 2026)."""
+    if real and symbol.endswith(".KL"):
+        return f"Moomoo doesn't take real orders for Malaysian shares from Trader. Buy or sell {symbol} in the Moomoo app instead."
+    return None
+
+
 def in_ringgit(value: float, currency: str) -> float:
     if currency == "MYR":
         return value
@@ -452,6 +459,8 @@ def create(account_id: str, symbol: str, side: str, type: str, qty: float, price
     and `seen` is the price when a trade was suggested, if that was earlier."""
     code, a = code_for(symbol), _account(account_id)
     symbol = symbol_for(code)
+    if why := by_hand(symbol, a["real"]):
+        raise TraderError(why)
     if side not in ("buy", "sell") or type not in ("market", "limit"):
         raise TraderError("Moomoo orders here are market or limit, to buy or sell.")
     if not math.isfinite(qty) or qty <= 0 or qty != int(qty):
@@ -561,6 +570,8 @@ def _approve(ticket_id: int, typed: str | None, seen: bool) -> dict:
     if t["status"] != "waiting":
         raise TraderError("This order is no longer waiting for approval.")
     a = _account(t["account"])
+    if why := by_hand(t["symbol"], a["real"]):  # before anything is cancelled to make room for it
+        raise TraderError(why)
     if t["type"] == "market":
         q = quote(t["symbol"])
         if abs(q["price"] / t["price"] - 1) > 0.01:
@@ -684,6 +695,8 @@ def _place_stop(t: dict, a: dict) -> None:
     if not claim(t["id"], "stop_state", before, "sending"):
         return
     try:
+        if why := by_hand(t["symbol"], a["real"]):
+            raise TraderError(why)
         try:
             _covered({**t, "qty": qty}, a)
         except TraderError as e:

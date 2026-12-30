@@ -4,6 +4,7 @@ import { money, percent, qty, signedMoney, tone } from "../format";
 import { INTERVALS, attempt, useApp } from "../store";
 import type { Run, RunList, Strategy } from "../types";
 import { Button, Confirm, Field, Info, Modal, Note, NumberInput, Segmented, Select, Table } from "../ui";
+import { byHand } from "./Moomoo";
 
 const SLOW = INTERVALS.filter(([k]) => k !== "1m" && k !== "5m"), currencyOf = (symbol: string) => (symbol.endsWith(".HK") ? "HKD" : symbol.endsWith(".KL") ? "MYR" : symbol.endsWith(".SI") ? "SGD" : "USD");
 
@@ -13,6 +14,7 @@ export function RunDialog({ strategy, onClose }: { strategy: Strategy; onClose: 
   const [account, setAccount] = useState(String(s.accountId ?? "")), [interval, setInterval] = useState(s.interval);
   const [broker, setBroker] = useState<string>(), [budget, setBudget] = useState<number | null>(1000), [sure, setSure] = useState(false);
   const live = where === "moomoo", able = m?.accounts.filter((a) => a.shares) ?? [], chosen = able.find((a) => a.id === broker) ?? able[0], bars = live && !SLOW.some(([k]) => k === interval) ? "15m" : interval, currency = currencyOf(s.symbol);
+  const blocked = live && chosen ? byHand(s.symbol, chosen.real) : null;
   const start = async () => {
     setBusy(true);
     const r = await attempt(() => (live ? api("moomoo/strategies", "POST", { strategy_id: strategy.id, account_id: chosen!.id, symbol: s.symbol, interval: bars, budget }) : api("automations", "POST", { strategy_id: strategy.id, account_id: +account, symbol: s.symbol, interval })), "Strategy started");
@@ -21,7 +23,7 @@ export function RunDialog({ strategy, onClose }: { strategy: Strategy; onClose: 
     if (live) s.loadMoomoo().catch(() => {}); else { s.loadBusy().catch(() => {}); s.set({ accountId: +account }); }
     onClose();
   };
-  const ready = live ? !!m?.connected && !!chosen && !!budget : !!account;
+  const ready = live ? !!m?.connected && !!chosen && !!budget && !blocked : !!account;
   return <Modal title={`Run ${strategy.name} on ${s.symbol}`} onClose={onClose} actions={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!ready} onClick={() => (live && chosen!.real && !sure ? setSure(true) : start())}>{live && chosen?.real ? (sure ? "Yes, start with real money" : "Start with real money") : "Start"}</Button></>}>
     <Segmented label="Where to run" value={where} onChange={(v) => { setWhere(v); setSure(false); }} options={[["sim", "Simulation"], ["moomoo", "Moomoo"]]} />
     {!live ? <><p>It checks {s.symbol} each time a bar closes and trades by itself with pretend money. It only runs while Trader is open. Stop it any time under Accounts.</p>
@@ -31,7 +33,8 @@ export function RunDialog({ strategy, onClose }: { strategy: Strategy; onClose: 
           <Field label="Account"><Select wide label="Moomoo account" value={chosen.id} onChange={(v) => { setBroker(v); setSure(false); }} options={able.map((a) => [a.id, a.real ? `${a.label}, real money` : a.label])} /></Field>
           <Field label="Money it may use" info="The size you set in the strategy is taken from this amount, not from your whole account. It buys again only after it has sold."><NumberInput label="Money it may use" value={budget} min={1} unit={currency} onChange={setBudget} /></Field></>}
     <Field label="Bar size" hint={live ? "At least 15 minutes, so you have time to approve." : undefined}><Segmented small label="Bar size" value={bars} onChange={setInterval} options={live ? SLOW : INTERVALS} /></Field>
-    {live && chosen && (!strategy.spec.stop ? <Note>This strategy has no stop loss. A falling price only leads to a sell order when its exit rule comes true.</Note>
+    {blocked && <Note>{blocked}</Note>}
+    {live && chosen && !blocked && (!strategy.spec.stop ? <Note>This strategy has no stop loss. A falling price only leads to a sell order when its exit rule comes true.</Note>
       : <p className="muted">{chosen.real ? "After a buy fills, Trader places the stop loss at Moomoo, where it works without you." : "Moomoo's Paper Trading accounts don't take stop orders. Trader watches the price and writes a sell order for you to approve."}</p>)}
     {sure && <div role="alert"><Note kind="bad">Orders you approve for this strategy spend real money. Run it on a Paper Trading account first if you haven't.</Note></div>}
   </Modal>;

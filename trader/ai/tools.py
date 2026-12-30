@@ -266,7 +266,8 @@ class GetMoomoo(Strict):
 
 
 class ProposeOrder(Strict):
-    """Write an order for the user's Moomoo account. It is NOT sent: the user must approve it in the app first. Only when they ask for a trade there."""
+    """Write an order for the user's Moomoo account. It is NOT sent: the user must approve it in the app first. Only when they ask for a trade there.
+    Moomoo takes no real orders for Malaysian (.KL) shares from this app: tell the user to place those in the Moomoo app."""
     account_id: str = Field(description="From get_moomoo_accounts")
     symbol: str
     side: Literal["buy", "sell"]

@@ -138,7 +138,8 @@ def test_real_money_is_never_picked_by_itself(opend):  # noqa: F811
     n = suggest(symbol="1155.KL", stop_loss=9, take_profit=12)
     s = suggestions.get(n, prefer=f"m{REAL}")
     assert [a["real"] for a in s["accounts"]] == [True] and s["plan"] is None
-    assert suggestions.get(n, account=f"m{REAL}")["plan"]["account"] == f"m{REAL}"
+    p = suggestions.get(n, account=f"m{REAL}")["plan"]
+    assert p["account"] == f"m{REAL}" and "Moomoo app" in p["problem"]  # it doesn't take Malaysian shares from other programs
 
 
 def test_api(fake_market, account):

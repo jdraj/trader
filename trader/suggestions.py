@@ -123,7 +123,9 @@ def _plan(s: dict, key: str) -> dict:
         if a["real"] and sign > 0:
             room = 0.98 * guard.fits(guard.book(a), s["symbol"], entry, s["stop_loss"])  # the price moves a little until the order is approved
         held = sum(p["qty"] * (-1 if p["side"] == "SHORT" else 1) for p in a["positions"] if p["symbol"] == s["symbol"])
-        if a["real"] and not broker.config()["real"]:
+        if why := broker.by_hand(s["symbol"], a["real"]):
+            problem = why
+        elif a["real"] and not broker.config()["real"]:
             problem = "Real-money orders are switched off. You can allow them in Settings, under Moomoo."
         elif sign < 0 and held <= 0:
             problem = f"You hold no {s['symbol']} in this account, and Trader can't sell short at Moomoo."
